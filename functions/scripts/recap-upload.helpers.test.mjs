@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { knownHostReason, invalidCommonReason } from './recap-upload.helpers.mjs';
 import {
   invalidTextReason,
   invalidRecapReason,
@@ -157,5 +158,50 @@ describe('invalidSeasonRecapReason — season entries', () => {
   it('requires episodeCount (the completeness guard needs it)', () => {
     const { episodeCount: _unused, ...noCount } = base;
     expect(invalidSeasonRecapReason(noCount)).not.toBeNull();
+  });
+});
+
+
+describe('known source hosts', () => {
+  const tv = { name: 'TVmaze', url: 'https://www.tvmaze.com/shows/169/breaking-bad', license: 'CC BY-SA' };
+  it('accepts a correctly labelled TVmaze source', () => {
+    expect(knownHostReason(tv)).toBeNull();
+    expect(invalidCommonReason({ text: 'Mika flyr.', sources: [tv] })).toBeNull();
+  });
+  it('rejects TVmaze with a wrong licence, name or host', () => {
+    expect(knownHostReason({ ...tv, license: 'CC BY-NC' })).toMatch(/TVmaze licence/);
+    expect(knownHostReason({ ...tv, name: 'Wikipedia' })).toMatch(/must be named/);
+    expect(knownHostReason({ ...tv, url: 'https://example.com/x' })).toMatch(/not tvmaze\.com/);
+  });
+  it('rejects Wikipedia sources with an unverified licence string', () => {
+    expect(knownHostReason({ name: 'Wikipedia', url: 'https://sv.wikipedia.org/wiki/x', license: 'CC BY-SA' })).toMatch(/Wikipedia licence/);
+    expect(knownHostReason({ name: 'Wikipedia', url: 'https://sv.wikipedia.org/wiki/x', license: 'CC BY-SA 4.0' })).toBeNull();
+  });
+  it('leaves other CC BY-SA wikis to the plain check', () => {
+    expect(knownHostReason({ name: 'Wookieepedia', url: 'https://starwars.fandom.com/wiki/x', license: 'CC BY-SA 3.0' })).toBeNull();
+  });
+});
+
+describe('known source hosts through the uploader entry points', () => {
+  const wiki = { name: 'Wikipedia', url: 'https://sv.wikipedia.org/wiki/x', license: 'CC BY-SA' };
+  const tv = { name: 'Wikipedia', url: 'https://www.tvmaze.com/shows/1/x', license: 'CC BY-SA' };
+  it('invalidCommonReason refuses a Wikipedia source with a bare licence', () => {
+    expect(invalidCommonReason({ text: 'Mika flyr.', sources: [wiki] })).toMatch(/Wikipedia licence/);
+  });
+  it('invalidRecapReason refuses a tvmaze.com source named Wikipedia', () => {
+    expect(invalidRecapReason({ tmdbId: 1, season: 1, episode: 1, text: 'Mika flyr.', sources: [tv] })).toMatch(/must be named/);
+  });
+  it('host matching is exact: lookalike domains are not TVmaze or Wikipedia', () => {
+    const named = { name: 'TVmaze', license: 'CC BY-SA' };
+    expect(knownHostReason({ ...named, url: 'https://eviltvmaze.com/x' })).toMatch(/not tvmaze\.com/);
+    expect(knownHostReason({ ...named, url: 'https://tvmaze.com.evil.io/x' })).toMatch(/not tvmaze\.com/);
+    expect(knownHostReason({ name: 'Wiki', url: 'https://notwikipedia.org/x', license: 'CC BY-SA' })).toBeNull();
+  });
+  it('TVmaze licence versions: 3.0 and 4.0 pass, 2.0 and a lowercase name do not', () => {
+    const base = { name: 'TVmaze', url: 'https://www.tvmaze.com/shows/1/x' };
+    expect(knownHostReason({ ...base, license: 'CC BY-SA 4.0' })).toBeNull();
+    expect(knownHostReason({ ...base, license: 'CC BY-SA 3.0' })).toBeNull();
+    expect(knownHostReason({ ...base, license: 'CC BY-SA 2.0' })).toMatch(/TVmaze licence/);
+    expect(knownHostReason({ ...base, name: 'tvmaze', license: 'CC BY-SA' })).toMatch(/must be named/);
   });
 });
