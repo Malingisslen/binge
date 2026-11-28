@@ -4,6 +4,7 @@ import { subscriptionProviderIds } from '@/lib/watchlist/subscriptionProviders';
 import { orderVillSePicks } from '@/lib/watchlist/villSeOrder';
 import { useCallback, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { badgeClass } from '@/components/ui/Badge';
 import { Film, Tv } from 'lucide-react';
 import { posterUrl, titleHref } from '@/lib/tmdb/client';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -18,6 +19,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { toneForId } from '@/lib/duotone';
 import { MOODS, filterByMood } from '@/lib/moodLens';
 import { RUNTIME_BUDGETS, runtimeBudgetLabel, applyRuntimeBudget } from '@/lib/runtimeLens';
+import { watchFirstFor, pickWatchFirstSeason, unseenMustCount } from '@/lib/franchise/watchFirst';
 import type { WatchlistItem } from '@/types';
 
 type MediaFilter = 'all' | 'tv' | 'movie';
@@ -29,7 +31,7 @@ type MediaFilter = 'all' | 'tv' | 'movie';
 // (serier) och /my/films (filmer). Att samma serie även syns under
 // Följer → Ej påbörjade är avsiktligt: olika vyer, olika jobb.
 export default function VillSePickerPage() {
-  const { items, loading, updateStatus } = useWatchlist();
+  const { items, loading, updateStatus, getItem } = useWatchlist();
   const { user } = useAuth();
   const { show: toast } = useToast();
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('all');
@@ -213,6 +215,25 @@ export default function VillSePickerPage() {
                       {item.mediaType === 'tv' ? 'Serie' : 'Film'}{item.releaseYear ? ` · ${item.releaseYear}` : ''}{unknownRuntime ? ' · okänd längd' : ''}
                     </div>
                   </Link>
+                  {(() => {
+                    // Curated "Se först": a title with a list gets a badge that opens its order.
+                    // Titles without a list get none, since "redo att se" would be a claim nobody checked.
+                    const entry = watchFirstFor(
+                      item.mediaType, item.tmdbId,
+                      item.mediaType === 'tv' ? pickWatchFirstSeason(item.tmdbId, item.lastWatchedSeason, item.lastWatchedEpisode) : undefined,
+                    );
+                    if (!entry) return null;
+                    const n = unseenMustCount(entry, getItem);
+                    return (
+                      <Link
+                        href={`${href}#se-forst`}
+                        aria-label={n > 0 ? `${item.title}: ${n} bör ses först` : `${item.title}: redo att se`}
+                        className={badgeClass(n > 0 ? 'acc' : 'success', 'mt-1.5')}
+                      >
+                        {n > 0 ? `${n} bör ses först` : 'Redo att se'}
+                      </Link>
+                    );
+                  })()}
                   {item.mediaType === 'movie' && (
                     <button
                       type="button"

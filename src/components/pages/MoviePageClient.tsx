@@ -31,6 +31,7 @@ import { buildWatchlistAddPayload } from '@/lib/watchlist/buildAddPayload';
 import RecCard from '@/components/recommendations/RecCard';
 import CollectionSection from '@/components/title/CollectionSection';
 import CompanionSection from '@/components/franchise/CompanionSection';
+import WatchFirstSection from '@/components/franchise/WatchFirstSection';
 import FriendsWhoSaw from '@/components/title/FriendsWhoSaw';
 import ReviewList from '@/components/title/ReviewList';
 import { useWatchlist } from '@/hooks/useWatchlist';
@@ -643,6 +644,9 @@ export default function MoviePageClient({ id, initialData }: { id: string; initi
           </Link>
         </section>
       )}
+
+      {/* Se först — kuraterad tittordning innan filmen. Inget för omappade titlar. */}
+      <WatchFirstSection mediaType="movie" id={movie.id} />
 
       {/* Franchise/samling (BIN-94) — din progress genom serien, ovanför generiska
           "liknande filmer". Bara när filmen hör till en TMDB-samling. */}
