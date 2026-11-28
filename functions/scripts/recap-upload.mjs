@@ -51,6 +51,7 @@ import {
   recapIndexDocId,
   missingEpisodesForSeason,
   seasonUploadDecision,
+  DEFAULT_MAX_WRITES, writeCapReason, indexSizeReason,
 } from './recap-upload.helpers.mjs';
 
 const UNSOURCED_PATH = resolve('docs/recaps/unsourced-shows.json');
@@ -66,23 +67,30 @@ const UNSOURCED_PATH = resolve('docs/recaps/unsourced-shows.json');
  */
 async function updateIndex(db, tmdbId, boundaryKeys, seasonOnlySeasonsToAdd = [], seasonOnlySeasonsToRemove = []) {
   const ref = db.doc(`recaps/${recapIndexDocId(tmdbId)}`);
-  const snap = await ref.get();
-  const existingBoundaries = snap.exists && Array.isArray(snap.data().boundaries) ? snap.data().boundaries : [];
-  const existingSeasonOnly = snap.exists && Array.isArray(snap.data().seasonOnlySeasons) ? snap.data().seasonOnlySeasons : [];
-  const mergedBoundaries = [...new Set([...existingBoundaries, ...boundaryKeys])]
-    .filter((k) => /^\d+_\d+$/.test(k))
-    .sort((a, b) => {
-      const [as, ae] = a.split('_').map(Number);
-      const [bs, be] = b.split('_').map(Number);
-      return as - bs || ae - be;
+  // A transaction makes two overlapping uploads for the same show serialise instead of the
+  // last writer silently dropping the other's keys.
+  const { mergedBoundaries, mergedSeasonOnly } = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const existingBoundaries = snap.exists && Array.isArray(snap.data().boundaries) ? snap.data().boundaries : [];
+    const existingSeasonOnly = snap.exists && Array.isArray(snap.data().seasonOnlySeasons) ? snap.data().seasonOnlySeasons : [];
+    const boundaries = [...new Set([...existingBoundaries, ...boundaryKeys])]
+      .filter((k) => /^\d+_\d+$/.test(k))
+      .sort((a, b) => {
+        const [as, ae] = a.split('_').map(Number);
+        const [bs, be] = b.split('_').map(Number);
+        return as - bs || ae - be;
+      });
+    const removeSet = new Set(seasonOnlySeasonsToRemove);
+    const seasonOnly = [...new Set([...existingSeasonOnly, ...seasonOnlySeasonsToAdd])]
+      .filter((s) => Number.isInteger(s) && s >= 1 && !removeSet.has(s))
+      .sort((a, b) => a - b);
+    const sizeReason = indexSizeReason(boundaries, seasonOnly);
+    if (sizeReason) throw new Error(sizeReason);
+    tx.set(ref, {
+      tmdbId: Number(tmdbId), boundaries, seasonOnlySeasons: seasonOnly,
+      updatedAt: FieldValue.serverTimestamp(),
     });
-  const removeSet = new Set(seasonOnlySeasonsToRemove);
-  const mergedSeasonOnly = [...new Set([...existingSeasonOnly, ...seasonOnlySeasonsToAdd])]
-    .filter((s) => Number.isInteger(s) && s >= 1 && !removeSet.has(s))
-    .sort((a, b) => a - b);
-  await ref.set({
-    tmdbId: Number(tmdbId), boundaries: mergedBoundaries, seasonOnlySeasons: mergedSeasonOnly,
-    updatedAt: FieldValue.serverTimestamp(),
+    return { mergedBoundaries: boundaries, mergedSeasonOnly: seasonOnly };
   });
   console.log(`index updated: recaps/${recapIndexDocId(tmdbId)} (${mergedBoundaries.length} boundaries, ${mergedSeasonOnly.length} season-only)`);
   return mergedBoundaries;
@@ -127,11 +135,15 @@ async function main() {
   // boundary docs (the source only ever had whole-season-level prose). See seasonUploadDecision.
   const seasonOnly = args.includes('--season-only');
   args = args.filter((a) => a !== '--season-only');
+  // --max-writes N: hard cap on recap docs written in one run (default DEFAULT_MAX_WRITES).
+  let maxWrites = DEFAULT_MAX_WRITES;
+  const mwAt = args.indexOf('--max-writes');
+  if (mwAt !== -1) { maxWrites = Number(args[mwAt + 1]); args.splice(mwAt, 2); }
   // --index-only <recaps.json>: (re)build the coverage index from a batch file without
   // rewriting the recap docs (backfill for batches uploaded before indexing existed).
   const indexOnly = args[0] === '--index-only';
   const inputPath = indexOnly ? args[1] : args[0];
-  if (!inputPath) { console.error('usage: node functions/scripts/recap-upload.mjs --project <id> [--force] [--season-only] [--index-only] <recaps.json> | --unsourced <tmdbId> <title> <reason>'); process.exit(1); }
+  if (!inputPath) { console.error('usage: node functions/scripts/recap-upload.mjs --project <id> [--force] [--season-only] [--max-writes N] [--index-only] <recaps.json> | --unsourced <tmdbId> <title> <reason>'); process.exit(1); }
   if (!process.env.GOOGLE_APPLICATION_CREDENTIALS) {
     console.error('GOOGLE_APPLICATION_CREDENTIALS is not set — point it at the least-privilege recaps-writer service-account key.');
     process.exit(1);
@@ -157,6 +169,8 @@ async function main() {
   }
   console.log(`${validBoundary.length}/${recaps.length} boundary recaps valid, ${validSeason.length} season recaps valid; ${indexOnly ? 'indexing only…' : 'uploading…'}`);
   if (validBoundary.length === 0 && validSeason.length === 0) return;
+  const capReason = indexOnly ? null : writeCapReason(validBoundary.length + validSeason.length, maxWrites);
+  if (capReason) { console.error(capReason); process.exit(1); }
 
   initializeApp({ credential: applicationDefault(), projectId });
   const db = getFirestore();
@@ -186,8 +200,7 @@ async function main() {
   // Maintain the per-show coverage index (grouped in case a file spans multiple shows).
   // CRITICAL: the client surfaces recaps ONLY via this index — if this step fails after
   // the recap docs committed, those recaps are invisible until it succeeds. Fail LOUDLY
-  // with the exact recovery command. Do NOT run concurrent uploads for the same show
-  // (the read-merge-set below is not transactional; the last writer wins).
+  // with the exact recovery command.
   const byShow = new Map();
   for (const r of validBoundary) {
     if (!byShow.has(r.tmdbId)) byShow.set(r.tmdbId, []);
@@ -200,6 +213,7 @@ async function main() {
       coveredByShow.set(tmdbId, merged);
     } catch (e) {
       console.error(`INDEX WRITE FAILED for ${tmdbId} — the uploaded recaps are INVISIBLE to clients until indexed.`);
+      if (String(e?.message).startsWith('index doc would be')) console.error('The index is over its size limit, so --index-only will fail the same way: split this show instead.');
       console.error(`Recover with: node functions/scripts/recap-upload.mjs --project ${projectId} --index-only ${inputPath}`);
       console.error(e);
       process.exit(2);

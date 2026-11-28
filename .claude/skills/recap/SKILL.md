@@ -230,7 +230,7 @@ regeneration of every existing show, spread across multiple autonomous loop runs
 - `INDEX WRITE FAILED` → run the printed `--index-only` command IMMEDIATELY
   (uploaded recaps are invisible until indexed).
 - Never run two uploads for the same tmdbId concurrently — including different
-  seasons of one show (index merge = last-writer-wins). Sequential is always safe.
+  seasons of one show. Sequential is always safe.
 - No args given → build a BATCH (see "Default mode" above) in this priority order,
   and **never ask Malin to confirm any pick — this command runs unattended on a
   loop.** State the batch + tier breakdown in your final report so she can see what
