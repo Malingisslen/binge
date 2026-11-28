@@ -25,6 +25,25 @@ export function invalidTextReason(text) {
   return null;
 }
 
+/**
+ * A source that claims to be TVmaze or Wikipedia must actually point there with the licence we
+ * verified for it; a loose prefix match would let a mislabelled source through. Other fan wikis
+ * keep the plain CC BY-SA check (their licence is verified by hand at generation time).
+ */
+export function knownHostReason(s) {
+  let host;
+  try { host = new URL(s.url).hostname.toLowerCase(); } catch { return 'source url unparsable'; }
+  const isTvmaze = host === 'tvmaze.com' || host.endsWith('.tvmaze.com');
+  if (isTvmaze || /^tvmaze$/i.test(s.name)) {
+    if (!isTvmaze) return 'source named TVmaze but url is not tvmaze.com';
+    if (s.name !== 'TVmaze') return 'tvmaze.com source must be named "TVmaze"';
+    if (!/^CC BY-SA( [34]\.0)?$/.test(s.license)) return `TVmaze licence must be CC BY-SA (${s.license})`;
+  }
+  const isWikipedia = host === 'wikipedia.org' || host.endsWith('.wikipedia.org');
+  if (isWikipedia && !/^CC BY-SA [34]\.0$/.test(s.license)) return `Wikipedia licence must be CC BY-SA 3.0 or 4.0 (${s.license})`;
+  return null;
+}
+
 /** Validate the shared fields (sources, text) any recap entry needs. Returns a reason or null. */
 export function invalidCommonReason(r) {
   const textReason = invalidTextReason(r.text);
@@ -38,6 +57,8 @@ export function invalidCommonReason(r) {
     if (typeof s?.name !== 'string' || !s.name) return 'source missing name';
     if (typeof s?.url !== 'string' || !/^https?:\/\//i.test(s.url)) return 'source url not http(s)';
     if (typeof s?.license !== 'string' || !CC_BY_SA.test(s.license)) return `source not CC BY-SA (${s?.license})`;
+    const hostReason = knownHostReason(s);
+    if (hostReason) return hostReason;
   }
   return null;
 }
