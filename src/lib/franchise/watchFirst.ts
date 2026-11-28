@@ -1,17 +1,20 @@
-// Curated "Se först" lists: for a film or series, what to watch before it, in order.
+// Curated "Se först" data: for a film or series, what to watch before it, in order.
 // TMDB has no relationship across the movie/TV boundary and none for "needed to
-// understand" (see companions.ts), so lists are written by hand and VERIFIED against TMDB
-// when added: a wrong id ships a wrong title in the list, and no structural test can
-// catch that. Run `node scripts/verify-watch-first.mjs` after editing.
+// understand" (see companions.ts), so this is written by hand and checked against TMDB
+// when added: a wrong id ships a wrong title, and no structural test can catch that.
+// Run `node scripts/verify-watch-first.mjs` after editing.
 //
-// Array order IS the watch order. All `must` rows come before all `nice` rows, so the two
-// groups share one continuous numbering. Lists are explicit, never computed: a flattened
-// list is what a person reading it needs, and it is checked by watchFirst.test.ts.
+// A graph, not flat lists: each title names only what it DIRECTLY needs (EDGES), and the
+// list a person sees is computed. "Bör ses" is the closure over `must` edges, so a title that
+// needs Endgame also gets everything Endgame needs. "Bra att ha sett" is the direct `nice`
+// edges of the title and of its `must` titles; it is not expanded further.
 //
-// Reason texts are spoiler-free by rule: they say WHY the title matters, never what happens.
-// Verified against TMDB 2026-11-28, by hand: the script is not part of CI.
-// Keys of each row stay in the order id, season, seasonEpisodes, tier, label, year, because
-// the script reads rows by that shape.
+// Tiers follow the guides read on 2026-11-28. `must` is what the guides for that title agree
+// on; where guides disagree it is `nice`. Tiers for Doctor Strange in the Multiverse of
+// Madness and WandaVision rest on the author's judgement, since no guide was read for them.
+// Reason texts are spoiler-free: why it matters, never what happens.
+//
+// scripts/verify-watch-first.mjs reads the movie(), show() and season() rows by shape.
 
 export type WatchFirstTier = 'must' | 'nice';
 
@@ -30,6 +33,12 @@ export interface WatchFirstPrereq extends WatchFirstRef {
   reason: string;
   /** Required when `season` is set: decides when a season counts as seen. */
   seasonEpisodes?: number;
+  /** Which episodes are enough, when the whole series is not needed. */
+  note?: string;
+  /** Only part of this title is needed, so any progress in it counts as done. */
+  narrow?: boolean;
+  /** Other titles on this list that also need this one. */
+  via?: string[];
 }
 
 export interface WatchFirstEntry {
@@ -38,108 +47,224 @@ export interface WatchFirstEntry {
   prereqs: WatchFirstPrereq[];
 }
 
-const AVENGERS: WatchFirstPrereq = {
-  mediaType: 'movie', id: 24428, tier: 'must', label: 'The Avengers', year: 2012,
-  reason: 'Här möts hjältarna och universumets stora hot introduceras.',
-};
-const ENDGAME: WatchFirstPrereq = {
-  mediaType: 'movie', id: 299534, tier: 'must', label: 'Avengers: Endgame', year: 2019,
-  reason: 'Händelserna här är utgångspunkten för det som följer.',
-};
-const LOKI_S1: WatchFirstPrereq = {
-  mediaType: 'tv', id: 84958, season: 1, seasonEpisodes: 6, tier: 'must', label: 'Loki · säsong 1', year: 2021,
-  reason: 'Säsong 2 fortsätter direkt där den slutar.',
-};
-const MANDO_S1: WatchFirstPrereq = {
-  mediaType: 'tv', id: 82856, season: 1, seasonEpisodes: 8, tier: 'must', label: 'The Mandalorian · säsong 1', year: 2019,
-  reason: 'Introducerar huvudpersonerna.',
-};
-const MANDO_S2: WatchFirstPrereq = {
-  mediaType: 'tv', id: 82856, season: 2, seasonEpisodes: 8, tier: 'must', label: 'The Mandalorian · säsong 2', year: 2020,
-  reason: 'Bygger vidare på säsong 1 och leder till nästa serie.',
+interface Node {
+  ref: WatchFirstRef;
+  label: string;
+  year: number;
+  /** Release date, the order a list is shown in. */
+  date: string;
+  seasonEpisodes?: number;
+  universe: 'Marvel' | 'Star Wars';
+}
+
+interface Need {
+  to: string;
+  tier: WatchFirstTier;
+  reason: string;
+  note?: string;
+  /** Only the part named in `note` is needed: the closure stops here and progress in it counts. */
+  narrow?: boolean;
+}
+
+const key = (r: WatchFirstRef): string => `${r.mediaType}:${r.id}:${r.season ?? ''}`;
+
+const movie = (id: number, label: string, year: number, date: string, universe: Node['universe']): Node => ({
+  ref: { mediaType: 'movie', id }, label, year, date, universe,
+});
+const season = (
+  id: number, s: number, label: string, year: number, date: string, universe: Node['universe'], seasonEpisodes?: number,
+): Node => ({ ref: { mediaType: 'tv', id, season: s }, label, year, date, universe, seasonEpisodes });
+const show = (id: number, label: string, year: number, date: string, universe: Node['universe']): Node => ({
+  ref: { mediaType: 'tv', id }, label, year, date, universe,
+});
+
+export const NODES: Node[] = [
+  movie(1726, 'Iron Man', 2008, '2008-04-30', 'Marvel'),
+  movie(10195, 'Thor', 2011, '2011-04-27', 'Marvel'),
+  movie(1771, 'Captain America: The First Avenger', 2011, '2011-07-22', 'Marvel'),
+  movie(24428, 'The Avengers', 2012, '2012-04-25', 'Marvel'),
+  movie(76338, 'Thor: The Dark World', 2013, '2013-10-30', 'Marvel'),
+  movie(100402, 'Captain America: The Winter Soldier', 2014, '2014-03-20', 'Marvel'),
+  movie(118340, 'Guardians of the Galaxy', 2014, '2014-07-30', 'Marvel'),
+  movie(99861, 'Avengers: Age of Ultron', 2015, '2015-04-22', 'Marvel'),
+  movie(271110, 'Captain America: Civil War', 2016, '2016-04-27', 'Marvel'),
+  movie(284052, 'Doctor Strange', 2016, '2016-10-25', 'Marvel'),
+  movie(284053, 'Thor: Ragnarok', 2017, '2017-10-24', 'Marvel'),
+  movie(284054, 'Black Panther', 2018, '2018-02-13', 'Marvel'),
+  movie(299536, 'Avengers: Infinity War', 2018, '2018-04-25', 'Marvel'),
+  movie(363088, 'Ant-Man and the Wasp', 2018, '2018-07-04', 'Marvel'),
+  movie(299534, 'Avengers: Endgame', 2019, '2019-04-24', 'Marvel'),
+  season(85271, 1, 'WandaVision', 2021, '2021-01-14', 'Marvel', 9),
+  season(84958, 1, 'Loki · säsong 1', 2021, '2021-06-09', 'Marvel', 6),
+  movie(634649, 'Spider-Man: No Way Home', 2021, '2021-12-15', 'Marvel'),
+  movie(453395, 'Doctor Strange in the Multiverse of Madness', 2022, '2022-05-04', 'Marvel'),
+  movie(640146, 'Ant-Man and the Wasp: Quantumania', 2023, '2023-02-15', 'Marvel'),
+  season(84958, 2, 'Loki · säsong 2', 2023, '2023-10-05', 'Marvel'),
+  show(4194, 'Star Wars: The Clone Wars', 2008, '2008-10-03', 'Star Wars'),
+  show(60554, 'Star Wars Rebels', 2014, '2014-10-13', 'Star Wars'),
+  movie(330459, 'Rogue One: A Star Wars Story', 2016, '2016-12-14', 'Star Wars'),
+  season(83867, 1, 'Andor · säsong 1', 2022, '2022-09-21', 'Star Wars'),
+  show(203085, 'Star Wars: Tales of the Jedi', 2022, '2022-10-26', 'Star Wars'),
+  season(82856, 1, 'The Mandalorian · säsong 1', 2019, '2019-11-12', 'Star Wars', 8),
+  season(82856, 2, 'The Mandalorian · säsong 2', 2020, '2020-10-30', 'Star Wars', 8),
+  season(115036, 1, 'The Book of Boba Fett', 2021, '2021-12-29', 'Star Wars', 7),
+  season(82856, 3, 'The Mandalorian · säsong 3', 2023, '2023-03-01', 'Star Wars'),
+  season(114461, 1, 'Ahsoka · säsong 1', 2023, '2023-08-22', 'Star Wars'),
+];
+
+const k = (mediaType: 'movie' | 'tv', id: number, s?: number): string => key({ mediaType, id, season: s });
+const AVENGERS = k('movie', 24428);
+const GUARDIANS = k('movie', 118340);
+const ULTRON = k('movie', 99861);
+const WINTER = k('movie', 100402);
+const CIVIL_WAR = k('movie', 271110);
+const STRANGE = k('movie', 284052);
+const INFINITY_WAR = k('movie', 299536);
+const ENDGAME = k('movie', 299534);
+const DARK_WORLD = k('movie', 76338);
+const ANT_MAN_WASP = k('movie', 363088);
+const WANDAVISION = k('tv', 85271, 1);
+const LOKI_S1 = k('tv', 84958, 1);
+const MANDO_S1 = k('tv', 82856, 1);
+const MANDO_S2 = k('tv', 82856, 2);
+const BOBA = k('tv', 115036, 1);
+
+/** What each title directly needs. The keys of this map are the titles that get a list. */
+export const EDGES: Record<string, Need[]> = {
+  [k('movie', 299536)]: [
+    { to: AVENGERS, tier: 'must', reason: 'Här möts hjältarna och hotet från Thanos börjar ta form.' },
+    { to: GUARDIANS, tier: 'must', reason: 'Förklarar vad Infinitystenarna är och vem Thanos är.' },
+    { to: ULTRON, tier: 'must', reason: 'Sätter upp hur Thanos kommer till jorden.' },
+    { to: CIVIL_WAR, tier: 'must', reason: 'Förklarar varför gruppen är splittrad.' },
+    { to: STRANGE, tier: 'must', reason: 'Introducerar magin och Tidsstenen.' },
+  ],
+  [k('movie', 299534)]: [
+    { to: INFINITY_WAR, tier: 'must', reason: 'Filmen är direkt fortsättning.' },
+    { to: AVENGERS, tier: 'must', reason: 'Gruppens ursprung.' },
+    { to: CIVIL_WAR, tier: 'must', reason: 'Förklarar relationerna i gruppen.' },
+    { to: WINTER, tier: 'must', reason: 'Bakgrund till Captain Americas del av berättelsen.' },
+    { to: DARK_WORLD, tier: 'must', reason: 'Introducerar en av stenarna.' },
+    { to: ANT_MAN_WASP, tier: 'must', reason: 'Sätter upp en av gruppens medlemmar.' },
+    { to: k('movie', 1726), tier: 'nice', reason: 'Där universumet börjar.' },
+    { to: k('movie', 1771), tier: 'nice', reason: 'Bakgrund till Captain America.' },
+    { to: k('movie', 284053), tier: 'nice', reason: 'Bakgrund till Thors utveckling.' },
+    { to: k('movie', 284054), tier: 'nice', reason: 'Introducerar Wakanda.' },
+  ],
+  [k('tv', 84958, 1)]: [
+    { to: AVENGERS, tier: 'nice', reason: 'Förklarar Lokis bakgrund.' },
+  ],
+  [k('tv', 84958, 2)]: [
+    { to: LOKI_S1, tier: 'must', reason: 'Säsong 2 fortsätter direkt där säsong 1 slutar.' },
+    { to: k('movie', 10195), tier: 'nice', reason: 'Lokis ursprung (guiderna är oense om hur viktig filmen är).' },
+    { to: AVENGERS, tier: 'nice', reason: 'Lokis första stora roll.' },
+    { to: DARK_WORLD, tier: 'nice', reason: 'Lokis väg från skurk mot hjälte.' },
+    { to: k('movie', 284053), tier: 'nice', reason: 'Lokis relation till Thor.' },
+    { to: INFINITY_WAR, tier: 'nice', reason: 'Lokis sista framträdande före Endgame.', note: 'De första tio minuterna räcker.' },
+    { to: ENDGAME, tier: 'nice', reason: 'Länken mellan filmerna och serien.', note: 'En kort scen i mitten av filmen räcker.' },
+    { to: k('movie', 640146), tier: 'nice', reason: 'Introducerar en figur som dyker upp i säsongen.' },
+  ],
+  [WANDAVISION]: [
+    { to: ULTRON, tier: 'nice', reason: 'Bakgrund till Wanda och Vision.' },
+    { to: INFINITY_WAR, tier: 'nice', reason: 'Bakgrund till Wanda och Vision.' },
+    { to: ENDGAME, tier: 'nice', reason: 'Händelserna där ligger före serien.' },
+  ],
+  [k('movie', 453395)]: [
+    { to: STRANGE, tier: 'must', reason: 'Introducerar Doctor Strange och magin.' },
+    { to: WANDAVISION, tier: 'must', reason: 'Filmen bygger på det som händer i serien.' },
+    { to: k('movie', 634649), tier: 'nice', reason: 'Knyter an till multiversum-handlingen.' },
+  ],
+  [k('tv', 83867, 1)]: [
+    { to: k('movie', 330459), tier: 'nice', reason: 'Serien är en förhistoria, men går att se utan filmen.' },
+  ],
+  [BOBA]: [
+    { to: MANDO_S1, tier: 'must', reason: 'Introducerar huvudpersonerna.' },
+    { to: MANDO_S2, tier: 'must', reason: 'Serien fortsätter direkt efter säsong 2.' },
+  ],
+  [MANDO_S2]: [
+    { to: MANDO_S1, tier: 'must', reason: 'Säsong 2 bygger direkt på säsong 1.' },
+  ],
+  [k('tv', 82856, 3)]: [
+    { to: MANDO_S2, tier: 'must', reason: 'Säsong 3 fortsätter där säsong 2 slutar.' },
+    { to: BOBA, tier: 'must', reason: 'Förklarar vad som hänt mellan säsongerna.', note: 'Avsnitt 5–7 räcker.', narrow: true },
+  ],
+  [k('tv', 114461, 1)]: [
+    { to: MANDO_S2, tier: 'must', reason: 'Ahsokas debut i live action.', note: 'Avsnitt 5, "The Jedi", räcker.', narrow: true },
+    { to: k('tv', 60554), tier: 'must', reason: 'Introducerar flera av figurerna.', note: 'Säsong 4 är minimum, resten ger mer bakgrund.', narrow: true },
+    {
+      to: k('tv', 4194), tier: 'must', reason: 'Ahsokas bakgrund.',
+      note: 'Nyckelavsnitten räcker: filmen, "Cloak of Darkness", de sista bågarna i säsong 3, de sista fyra avsnitten i säsong 5 och de sista åtta i säsong 7.',
+      narrow: true,
+    },
+    { to: k('tv', 203085), tier: 'nice', reason: 'Korta avsnitt om Ahsokas bakgrund.' },
+    { to: BOBA, tier: 'nice', reason: 'Ett kort möte i avsnitt 6.' },
+  ],
 };
 
-export const WATCH_FIRST: WatchFirstEntry[] = [
-  {
-    target: { mediaType: 'tv', id: 84958, season: 1 },
-    universe: 'Marvel',
-    prereqs: [AVENGERS, ENDGAME],
-  },
-  {
-    target: { mediaType: 'tv', id: 84958, season: 2 },
-    universe: 'Marvel',
-    prereqs: [
-      AVENGERS,
-      ENDGAME,
-      LOKI_S1,
-      {
-        mediaType: 'movie', id: 640146, tier: 'nice', label: 'Ant-Man and the Wasp: Quantumania', year: 2023,
-        reason: 'Introducerar en figur som spelar roll i säsongen.',
-      },
-    ],
-  },
-  {
-    target: { mediaType: 'tv', id: 85271, season: 1 },
-    universe: 'Marvel',
-    prereqs: [ENDGAME],
-  },
-  {
-    target: { mediaType: 'movie', id: 453395 },
-    universe: 'Marvel',
-    prereqs: [
-      ENDGAME,
-      {
-        mediaType: 'tv', id: 85271, season: 1, seasonEpisodes: 9, tier: 'must', label: 'WandaVision', year: 2021,
-        reason: 'Filmen bygger på det som händer i serien.',
-      },
-      {
-        mediaType: 'movie', id: 634649, tier: 'nice', label: 'Spider-Man: No Way Home', year: 2021,
-        reason: 'Förklarar hur multiversum öppnades.',
-      },
-    ],
-  },
-  {
-    target: { mediaType: 'tv', id: 82856, season: 3 },
-    universe: 'Star Wars',
-    prereqs: [
-      MANDO_S1,
-      MANDO_S2,
-      {
-        mediaType: 'tv', id: 115036, season: 1, seasonEpisodes: 7, tier: 'nice', label: 'The Book of Boba Fett', year: 2021,
-        reason: 'Fyller i en lucka mellan säsong 2 och 3.',
-      },
-    ],
-  },
-  {
-    target: { mediaType: 'tv', id: 115036, season: 1 },
-    universe: 'Star Wars',
-    prereqs: [MANDO_S1, MANDO_S2],
-  },
-  {
-    target: { mediaType: 'tv', id: 114461, season: 1 },
-    universe: 'Star Wars',
-    prereqs: [
-      {
-        mediaType: 'tv', id: 60554, tier: 'must', label: 'Star Wars Rebels', year: 2014,
-        reason: 'Ahsoka bygger på figurer och händelser från den här serien.',
-      },
-      {
-        mediaType: 'tv', id: 4194, tier: 'nice', label: 'Star Wars: The Clone Wars', year: 2008,
-        reason: 'Ger bakgrund till Ahsokas historia.',
-      },
-    ],
-  },
-  {
-    target: { mediaType: 'tv', id: 83867, season: 1 },
-    universe: 'Star Wars',
-    prereqs: [
-      {
-        mediaType: 'movie', id: 330459, tier: 'nice', label: 'Rogue One: A Star Wars Story', year: 2016,
-        reason: 'Serien är en förhistoria till filmen, men går att se utan den.',
-      },
-    ],
-  },
-];
+const byKey = new Map(NODES.map((n) => [key(n.ref), n]));
+
+function prereqRow(
+  node: Node, tier: WatchFirstTier, reason: string, note?: string, via?: string[], narrow?: boolean,
+): WatchFirstPrereq {
+  return {
+    ...node.ref, tier, label: node.label, year: node.year, reason,
+    ...(node.seasonEpisodes != null && node.ref.season != null ? { seasonEpisodes: node.seasonEpisodes } : {}),
+    ...(note ? { note } : {}),
+    ...(narrow ? { narrow } : {}),
+    ...(via && via.length > 0 ? { via } : {}),
+  };
+}
+
+/** Builds the list for one target: the `must` closure first, then the `nice` titles, each in release order. */
+export function buildEntry(targetKey: string): WatchFirstEntry | undefined {
+  const target = byKey.get(targetKey);
+  if (!target || !EDGES[targetKey]) return undefined;
+
+  const musts = new Map<string, { need: Need; via: Set<string>; direct: boolean }>();
+  const queue = [targetKey];
+  while (queue.length > 0) {
+    const from = queue.shift() as string;
+    for (const need of EDGES[from] ?? []) {
+      if (need.tier !== 'must' || need.to === targetKey) continue;
+      const parent = from === targetKey ? null : byKey.get(from)?.label ?? null;
+      const known = musts.get(need.to);
+      if (known) {
+        if (parent) known.via.add(parent);
+        else known.direct = true;
+        continue;
+      }
+      musts.set(need.to, { need, via: new Set(parent ? [parent] : []), direct: parent == null });
+      if (!need.narrow) queue.push(need.to);
+    }
+  }
+
+  const nices = new Map<string, { need: Need; via?: string }>();
+  for (const from of [targetKey, ...musts.keys()]) {
+    for (const need of EDGES[from] ?? []) {
+      if (need.tier === 'nice' && need.to !== targetKey && !musts.has(need.to) && !nices.has(need.to)) {
+        nices.set(need.to, { need, via: from === targetKey ? undefined : byKey.get(from)?.label });
+      }
+    }
+  }
+
+  const byDate = (a: WatchFirstPrereq, b: WatchFirstPrereq, dates: Map<string, string>): number =>
+    (dates.get(rowKey(a)) ?? '').localeCompare(dates.get(rowKey(b)) ?? '');
+  const rowKey = (p: WatchFirstPrereq): string => key(p);
+  const dates = new Map(NODES.map((n) => [key(n.ref), n.date]));
+
+  // "Krävs för X" is only said about a title the target does not need directly.
+  const mustRows = [...musts.entries()].map(([to, { need, via, direct }]) =>
+    prereqRow(byKey.get(to) as Node, 'must', need.reason, need.note, direct ? [] : [...via], need.narrow));
+  const niceRows = [...nices.entries()].map(([to, { need, via }]) =>
+    prereqRow(byKey.get(to) as Node, 'nice', need.reason, need.note, via ? [via] : undefined, need.narrow));
+  mustRows.sort((a, b) => byDate(a, b, dates));
+  niceRows.sort((a, b) => byDate(a, b, dates));
+
+  return { target: target.ref, universe: target.universe, prereqs: [...mustRows, ...niceRows] };
+}
+
+export const WATCH_FIRST: WatchFirstEntry[] = Object.keys(EDGES)
+  .map((t) => buildEntry(t))
+  .filter((e): e is WatchFirstEntry => e != null);
 
 /** The list for a title. `season` is only consulted for series. */
 export function watchFirstFor(
@@ -176,8 +301,8 @@ export function pickWatchFirstSeason(
   const seasons = watchFirstSeasons(id);
   if (seasons.length === 0) return undefined;
   if (lastWatchedSeason == null) return seasons[0];
-  const episodes = WATCH_FIRST.flatMap((e) => e.prereqs)
-    .find((p) => p.mediaType === 'tv' && p.id === id && p.season === lastWatchedSeason)?.seasonEpisodes;
+  const episodes = NODES.find((n) => n.ref.mediaType === 'tv' && n.ref.id === id && n.ref.season === lastWatchedSeason)
+    ?.seasonEpisodes;
   const finished = episodes != null && (lastWatchedEpisode ?? 0) >= episodes;
   const reached = finished ? lastWatchedSeason + 1 : lastWatchedSeason;
   return seasons.find((x) => x >= reached) ?? seasons[seasons.length - 1];
@@ -216,9 +341,14 @@ export function prereqState(item: SeenState | null | undefined, p: WatchFirstPre
 }
 
 /** How many `must` titles are still unseen. */
+/** Whether a row counts as done: seen, or, for a title where only part is needed, any progress. */
+export function isDone(p: WatchFirstPrereq, state: PrereqState): boolean {
+  return state === 'seen' || (p.narrow === true && state === 'started');
+}
+
 export function unseenMustCount(
   entry: WatchFirstEntry,
   getItem: (mediaType: 'movie' | 'tv', id: number) => SeenState | null | undefined,
 ): number {
-  return entry.prereqs.filter((p) => p.tier === 'must' && prereqState(getItem(p.mediaType, p.id), p) !== 'seen').length;
+  return entry.prereqs.filter((p) => p.tier === 'must' && !isDone(p, prereqState(getItem(p.mediaType, p.id), p))).length;
 }

@@ -1,22 +1,63 @@
 import { describe, it, expect } from 'vitest';
 import {
-  WATCH_FIRST, watchFirstFor, pickWatchFirstSeason, prereqState, unseenMustCount,
+  WATCH_FIRST, NODES, EDGES, buildEntry, watchFirstFor, pickWatchFirstSeason, prereqState, unseenMustCount, isDone,
   type WatchFirstPrereq, type WatchFirstEntry,
 } from './watchFirst';
 
-const key = (r: { mediaType: string; id: number; season?: number }) => `${r.mediaType}_${r.id}_${r.season ?? ''}`;
+const keyOf = (r: { mediaType: string; id: number; season?: number }) => `${r.mediaType}:${r.id}:${r.season ?? ''}`;
+const nodeKeys = new Set(NODES.map((n) => keyOf(n.ref)));
 
-describe('WATCH_FIRST invariants', () => {
-  it('has one list per target', () => {
-    const keys = WATCH_FIRST.map((e) => key(e.target));
-    expect(new Set(keys).size).toBe(keys.length);
+describe('watch-first graph invariants', () => {
+  it('has one node per title and one list per target', () => {
+    expect(nodeKeys.size).toBe(NODES.length);
+    const targets = WATCH_FIRST.map((e) => keyOf(e.target));
+    expect(new Set(targets).size).toBe(targets.length);
   });
 
-  it('puts every "must" before every "nice", so the numbering is continuous', () => {
+  it('every edge starts and ends at a known node, and never points at itself', () => {
+    for (const [from, needs] of Object.entries(EDGES)) {
+      expect(nodeKeys.has(from)).toBe(true);
+      for (const n of needs) {
+        expect(nodeKeys.has(n.to)).toBe(true);
+        expect(n.to).not.toBe(from);
+        expect(n.reason.trim().length).toBeGreaterThan(0);
+        expect(n.reason.length).toBeLessThanOrEqual(110);
+      }
+    }
+  });
+
+  it('has no cycle among "must" edges, so every closure ends', () => {
+    const visiting = new Set<string>();
+    const done = new Set<string>();
+    const walk = (k: string) => {
+      expect(visiting.has(k)).toBe(false);
+      if (done.has(k)) return;
+      visiting.add(k);
+      for (const n of EDGES[k] ?? []) if (n.tier === 'must') walk(n.to);
+      visiting.delete(k);
+      done.add(k);
+    };
+    Object.keys(EDGES).forEach(walk);
+  });
+
+  it('a need is never released after the title that needs it', () => {
+    const date = new Map(NODES.map((n) => [keyOf(n.ref), n.date]));
+    for (const [from, needs] of Object.entries(EDGES)) {
+      for (const n of needs) expect((date.get(n.to) ?? '') <= (date.get(from) ?? '')).toBe(true);
+    }
+  });
+
+  it('puts every "must" before every "nice", each group in release order, with no title twice', () => {
+    const date = new Map(NODES.map((n) => [keyOf(n.ref), n.date]));
     for (const e of WATCH_FIRST) {
+      const keys = e.prereqs.map(keyOf);
+      expect(new Set(keys).size).toBe(keys.length);
       const firstNice = e.prereqs.findIndex((p) => p.tier === 'nice');
-      if (firstNice === -1) continue;
-      expect(e.prereqs.slice(firstNice).every((p) => p.tier === 'nice')).toBe(true);
+      if (firstNice !== -1) expect(e.prereqs.slice(firstNice).every((p) => p.tier === 'nice')).toBe(true);
+      for (const group of [e.prereqs.filter((p) => p.tier === 'must'), e.prereqs.filter((p) => p.tier === 'nice')]) {
+        const dates = group.map((p) => date.get(keyOf(p)) ?? '');
+        expect([...dates].sort()).toEqual(dates);
+      }
     }
   });
 
@@ -30,27 +71,62 @@ describe('WATCH_FIRST invariants', () => {
     }
   });
 
-  it('gives every season prerequisite an episode count, and every row a reason and year', () => {
+  it('gives every season prerequisite an episode count', () => {
     for (const e of WATCH_FIRST) {
       for (const p of e.prereqs) {
-        if (p.season != null) expect(p.seasonEpisodes).toBeGreaterThan(0);
-        expect(p.reason.trim().length).toBeGreaterThan(0);
-        expect(p.reason.length).toBeLessThanOrEqual(110);
-        expect(p.year).toBeGreaterThan(1900);
+        if (p.season != null && p.tier === 'must') expect(p.seasonEpisodes).toBeGreaterThan(0);
       }
     }
   });
+});
 
-  it('has no cycles and no two lists that order the same pair oppositely', () => {
-    const pos = new Map<string, number>();
+describe('narrow needs', () => {
+  it('stops the closure: one episode of Mandalorian season 2 does not pull in all of season 1', () => {
+    const ahsoka = watchFirstFor('tv', 114461, 1)!;
+    const mando = ahsoka.prereqs.filter((p) => p.id === 82856);
+    expect(mando.map((p) => p.season)).toEqual([2]);
+    expect(mando[0].narrow).toBe(true);
+  });
+
+  it('counts any progress in a narrow title as done, but not in a whole one', () => {
+    const narrow: WatchFirstPrereq = { mediaType: 'tv', id: 2, season: 2, seasonEpisodes: 8, tier: 'must', label: 'S', year: 2000, reason: 'x', narrow: true };
+    expect(isDone(narrow, 'started')).toBe(true);
+    expect(isDone({ ...narrow, narrow: undefined }, 'started')).toBe(false);
+    expect(isDone(narrow, 'unseen')).toBe(false);
+  });
+});
+
+describe('cumulative lists', () => {
+  it('a title that needs Endgame also gets what Endgame needs, and says who needs it', () => {
+    const entry = buildEntry('movie:299534:')!;
+    const labels = entry.prereqs.filter((p) => p.tier === 'must').map((p) => p.label);
+    expect(labels).toContain('Avengers: Infinity War');
+    expect(labels).toContain('Guardians of the Galaxy');
+    const guardians = entry.prereqs.find((p) => p.label === 'Guardians of the Galaxy')!;
+    expect(guardians.via).toEqual(['Avengers: Infinity War']);
+    // Endgame itself needs The Avengers, so that row says nothing about who else needs it.
+    expect(entry.prereqs.find((p) => p.label === 'The Avengers')!.via).toBeUndefined();
+  });
+
+  it('"nice" titles do not pull in their own prerequisites', () => {
+    const entry = watchFirstFor('tv', 84958, 2)!;
+    expect(entry.prereqs.filter((p) => p.tier === 'must').map((p) => p.label)).toEqual(['Loki · säsong 1']);
+    expect(entry.prereqs.some((p) => p.label === 'Avengers: Infinity War' && p.tier === 'nice')).toBe(true);
+    expect(entry.prereqs.some((p) => p.label === 'Guardians of the Galaxy')).toBe(false);
+  });
+
+  it('says who needed a "nice" title when it came from another title on the list', () => {
+    const entry = watchFirstFor('movie', 453395)!;
+    const ultron = entry.prereqs.find((p) => p.label === 'Avengers: Age of Ultron')!;
+    expect(ultron.tier).toBe('nice');
+    expect(ultron.via).toEqual(['WandaVision']);
+    expect(entry.prereqs.find((p) => p.label.startsWith('Spider-Man'))!.via).toBeUndefined();
+  });
+
+  it('a title already needed is never also listed as "nice"', () => {
     for (const e of WATCH_FIRST) {
-      const keys = e.prereqs.map(key);
-      for (let i = 0; i < keys.length; i++) {
-        for (let j = i + 1; j < keys.length; j++) {
-          pos.set(`${keys[i]}>${keys[j]}`, 1);
-          expect(pos.has(`${keys[j]}>${keys[i]}`)).toBe(false);
-        }
-      }
+      const mustKeys = new Set(e.prereqs.filter((p) => p.tier === 'must').map(keyOf));
+      for (const p of e.prereqs.filter((q) => q.tier === 'nice')) expect(mustKeys.has(keyOf(p))).toBe(false);
     }
   });
 });
