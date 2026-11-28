@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { knownHostReason, invalidCommonReason } from './recap-upload.helpers.mjs';
+import { knownHostReason, invalidCommonReason, writeCapReason, indexSizeReason, DEFAULT_MAX_WRITES, MAX_INDEX_BYTES } from './recap-upload.helpers.mjs';
 import {
   invalidTextReason,
   invalidRecapReason,
@@ -203,5 +203,39 @@ describe('known source hosts through the uploader entry points', () => {
     expect(knownHostReason({ ...base, license: 'CC BY-SA 3.0' })).toBeNull();
     expect(knownHostReason({ ...base, license: 'CC BY-SA 2.0' })).toMatch(/TVmaze licence/);
     expect(knownHostReason({ ...base, name: 'tvmaze', license: 'CC BY-SA' })).toMatch(/must be named/);
+  });
+});
+
+describe('write cap and index size', () => {
+  it('allows a run at the cap and refuses one above it', () => {
+    expect(writeCapReason(DEFAULT_MAX_WRITES)).toBeNull();
+    expect(writeCapReason(DEFAULT_MAX_WRITES + 1)).toMatch(/exceeds the cap/);
+  });
+  it('honours an explicit --max-writes and rejects a nonsense one', () => {
+    expect(writeCapReason(5000, 6000)).toBeNull();
+    expect(writeCapReason(1, 0)).toMatch(/positive integer/);
+    expect(writeCapReason(1, NaN)).toMatch(/positive integer/);
+  });
+  it('pins the cap boundaries and a custom cap below the default', () => {
+    expect(writeCapReason(1, 1)).toBeNull();
+    expect(writeCapReason(2, 1)).toMatch(/exceeds/);
+    expect(writeCapReason(11, 10)).toMatch(/exceeds/);
+  });
+  it('accepts an index of exactly the byte limit and refuses one byte more', () => {
+    const sized = (extra) => {
+      const keys = ['1_1', `1_${'9'.repeat(extra)}`];
+      return keys;
+    };
+    const overhead = JSON.stringify({ boundaries: ['1_1', '1_'], seasonOnlySeasons: [] }).length;
+    const exact = ['1_1', `1_${'9'.repeat(MAX_INDEX_BYTES - overhead)}`];
+    expect(JSON.stringify({ boundaries: exact, seasonOnlySeasons: [] }).length).toBe(MAX_INDEX_BYTES);
+    expect(indexSizeReason(exact)).toBeNull();
+    expect(indexSizeReason(sized(MAX_INDEX_BYTES - overhead + 1))).toMatch(/over the/);
+  });
+  it('counts seasonOnlySeasons toward the limit', () => {
+    const overhead = JSON.stringify({ boundaries: ['1_'], seasonOnlySeasons: [] }).length;
+    const nearly = [`1_${'9'.repeat(MAX_INDEX_BYTES - overhead - 5)}`];
+    expect(indexSizeReason(nearly, [])).toBeNull();
+    expect(indexSizeReason(nearly, [1, 2, 3, 4, 5, 6])).toMatch(/over the/);
   });
 });

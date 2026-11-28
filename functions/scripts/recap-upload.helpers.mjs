@@ -144,3 +144,19 @@ export function seasonUploadDecision({ missingCount, episodeCount, seasonOnlyFla
   }
   return { allow: true, coverage: wouldBeCoverage, upgraded: tierChange === 'upgraded', downgraded: tierChange === 'downgraded' };
 }
+
+export const DEFAULT_MAX_WRITES = 2000;
+export const MAX_INDEX_BYTES = 200_000;
+
+/** A nightly drip writes a few hundred docs; a larger run is a mistake (or a bulk rewrite) until someone says otherwise with --max-writes. */
+export function writeCapReason(writeCount, maxWrites = DEFAULT_MAX_WRITES) {
+  if (!Number.isInteger(maxWrites) || maxWrites < 1) return `--max-writes must be a positive integer (${maxWrites})`;
+  if (writeCount > maxWrites) return `${writeCount} recap writes exceeds the cap of ${maxWrites}; split the file or raise --max-writes on purpose`;
+  return null;
+}
+
+/** The per-show index doc must stay far below Firestore's 1 MiB doc limit; fail loudly, never silently truncate. */
+export function indexSizeReason(boundaries, seasonOnlySeasons = []) {
+  const bytes = JSON.stringify({ boundaries, seasonOnlySeasons }).length;
+  return bytes > MAX_INDEX_BYTES ? `index doc would be ${bytes} bytes, over the ${MAX_INDEX_BYTES} byte limit` : null;
+}

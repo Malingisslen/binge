@@ -90,6 +90,8 @@ upgrade is always a deliberate, visible step. The reverse (accidentally passing 
 alongside `--force` for a season that already has full per-episode coverage) is refused the same
 way, with its own distinct "downgrade" message — neither direction ever happens silently.
 
+**Write cap and index guard (ADR 0030):** one run refuses to write more than 2000 recap docs unless `--max-writes N` is passed on purpose, the per-show index update is a Firestore transaction (two overlapping uploads for one show serialise), and an index that would pass 200 000 bytes aborts instead of writing.
+
 **NOTE:** the script lives at `functions/scripts/recap-upload.mjs` (not `scripts/`) so it resolves
 `firebase-admin` from `functions/node_modules` — the repo root deliberately has no firebase-admin. Run it
 from the repo root (as above) so the relative data paths resolve.
@@ -98,7 +100,6 @@ from the repo root (as above) so the relative data paths resolve.
 automatically by every upload; `--index-only <file>` backfills without rewriting docs). Rules:
 - If the script reports `INDEX WRITE FAILED`, the uploaded recaps are invisible until you re-run the
   printed `--index-only` command.
-- Never run two uploads for the SAME show concurrently — the index merge is last-writer-wins.
 - `--index-only` re-validates entries against the current text guard; if the guard has been tightened
   since a recap was uploaded, that entry is SKIPped (and stays out of the index) — review the recap and
   re-generate it rather than forcing it in.
