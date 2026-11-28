@@ -15,7 +15,7 @@ import { buildWatchlistAddPayload } from '@/lib/watchlist/buildAddPayload';
 import { preferOriginalTitle } from '@/lib/utils/preferOriginalTitle';
 import { DELETION_IN_PROGRESS_MESSAGE, isDeletionInProgressError } from '@/lib/deletionInProgressError';
 import {
-  watchFirstFor, prereqState,
+  watchFirstFor, prereqState, isDone,
   type WatchFirstEntry, type WatchFirstPrereq, type PrereqState,
 } from '@/lib/franchise/watchFirst';
 
@@ -68,7 +68,7 @@ export function WatchFirstList({
 }) {
   const musts = entry.prereqs.filter((p) => p.tier === 'must');
   const nices = entry.prereqs.filter((p) => p.tier === 'nice');
-  const allMustSeen = showSeen && musts.length > 0 && musts.every((p) => getState(p) === 'seen');
+  const allMustSeen = showSeen && musts.length > 0 && musts.every((p) => isDone(p, getState(p)));
 
   return (
     <div>
@@ -132,6 +132,16 @@ function Group({
                   {' '}· {p.mediaType === 'movie' ? 'Film' : 'Serie'} · {p.year}
                 </span>
                 <span style={{ display: 'block', color: 'var(--ink-2)', fontSize: 'var(--fs-sm)' }}>{p.reason}</span>
+                {p.note && (
+                  <span style={{ display: 'block', color: 'var(--ink-2)', fontSize: 'var(--fs-sm)', fontWeight: 600 }}>
+                    {p.note}
+                  </span>
+                )}
+                {p.via && p.via.length > 0 && (
+                  <span style={{ display: 'block', color: 'var(--ink-3)', fontSize: 'var(--fs-sm)' }}>
+                    Krävs för {p.via.join(', ')}
+                  </span>
+                )}
               </span>
               {showSeen && (
                 <span
