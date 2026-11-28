@@ -31,6 +31,8 @@ import { AvatarInitials } from '@/components/ui/AvatarInitials';
 import SeasonList from '@/components/tv/SeasonList';
 import RelatedSeriesStrip from '@/components/tv/RelatedSeriesStrip';
 import CompanionSection from '@/components/franchise/CompanionSection';
+import WatchFirstSection from '@/components/franchise/WatchFirstSection';
+import { pickWatchFirstSeason } from '@/lib/franchise/watchFirst';
 import { relatedSeriesFor } from '@/lib/tv/relatedSeries';
 import { seasonCompletion } from '@/lib/tmdb/seasonCompletion';
 import NotesBlock from '@/components/title/NotesBlock';
@@ -587,6 +589,9 @@ export default function TVShowPageClient({ id, initialData }: { id: string; init
           <ReviewList tmdbId={show.id} mediaType="tv" title={displayTitle} posterPath={show.poster_path} />
         </section>
       </ClientOnly>
+
+      {/* Se först — kuraterad tittordning. Säsongen: första säsongen med en lista som du inte slutfört. */}
+      <WatchFirstSection mediaType="tv" id={show.id} season={pickWatchFirstSeason(show.id, watchlistItem?.lastWatchedSeason, watchlistItem?.lastWatchedEpisode)} />
 
       {/* Kompanjonfilm(er) — en serie som fortsätter som film (curated, cross-type).
           Ovanför generiska "liknande serier" eftersom kopplingen är exakt, inte gissad.
