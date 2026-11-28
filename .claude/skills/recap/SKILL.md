@@ -101,8 +101,7 @@ before/after manifest to know what actually landed, not what agents claimed. Tel
 Malin the real count.
 
 **Same-show concurrency is still a hard rule inside a batch:** never let two agents
-touch the same `tmdbId` at once — the coverage index write is last-writer-wins, so
-concurrent uploads to one show corrupt it. The Workflow script above already enforces
+touch the same `tmdbId` at once. The Workflow script above already enforces
 this by construction (`candidates` has distinct tmdbIds); don't add a second wave that
 revisits a tmdbId already running in the same batch.
 
@@ -110,6 +109,20 @@ revisits a tmdbId already running in the same batch.
 regen-backlog show (e.g. continuing Grey's Anatomy season-by-season) and N new shows
 are all distinct tmdbIds, so one of the `candidates` entries can simply be "next
 un-regenerated season of tmdbId X" alongside the rest.
+
+## Broad nightly mode (BIN-1504/1505, Malin 2026-11-28)
+
+A scheduled run told to use "bredd-läget" works through NEW shows, not ongoing ones:
+
+1. `node functions/scripts/recap-broaden-queue.mjs --limit 12` lists the next candidates
+   (Nordic first, then British, American, large European; covered and unsourced shows already
+   removed). Take at most 8 shows with usable text; a show whose sources are too thin is
+   logged with `--unsourced` and replaced from the list, 24 checked at most.
+2. One agent per show, never two for the same tmdbId. Sources: Wikipedia in any language first
+   (`wiki-fetch.mjs`), TVmaze via `tvmaze-fetch.mjs`, pooled per episode (see step 3).
+3. Upload with `recap-upload.mjs` (default write cap 2000; do not raise it). A show with more
+   than about 300 episodes is split across nights, one or two seasons per night.
+4. Report how many shows were checked, how many got recaps, and which were skipped and why.
 
 ## Pipeline (per show; chunk big shows one season per pass)
 
