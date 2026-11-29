@@ -150,7 +150,7 @@ single agent runs directly when Malin names exactly one show.
    approved text together, and write the recap from the pooled facts; Wikipedia wins where
    sources disagree. Approved: Wikipedia in any language (`wiki-fetch.mjs "<title>" <lang>`) and
    TVmaze via `node functions/scripts/tvmaze-fetch.mjs <tmdbId>` (prints per-season episode
-   summaries as JSON; exit 3 = no match or wrong-show suspicion, exit 4 = rate-limited). TVmaze
+   summaries as JSON with the `tmdbId` it fetched; save it to a file of your own named by that id, never a shared name such as /tmp/tvmaze.json, and check the `tmdbId` field matches your show before using it; exit 3 = no match or wrong-show suspicion, exit 4 = rate-limited). TVmaze
    summaries are 1-3 sentences: when TVmaze (or any one thin source) is all there is, write the
    short `text` (~250-450 chars) and build `textFull` ONLY from facts that appear in the earlier
    episodes' summaries; never invent plot to reach a length, and skip an episode whose source is
