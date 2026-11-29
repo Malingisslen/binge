@@ -1,6 +1,6 @@
 // Usage: node functions/scripts/tvmaze-fetch.mjs <tmdbId>
 // Needs NEXT_PUBLIC_TMDB_API_KEY, used ONLY to read the show's imdb/tvdb ids and episode count
-// (never TMDB text). Prints JSON: { show, sourceUrl, seasons: { "1": [{episode, airdate, text}] } }.
+// (never TMDB text). Prints JSON: { tmdbId, show, sourceUrl, seasons: { "1": [{episode, airdate, text}] } }.
 // Exit codes: 0 ok, 2 usage/env, 3 no TVmaze match or wrong-show suspicion, 4 still rate-limited.
 import os from 'node:os';
 import path from 'node:path';
@@ -42,4 +42,4 @@ if (!countsAgree(episodes.length, meta.number_of_episodes)) {
   process.exit(3);
 }
 const { seasons, withoutText } = groupEpisodes(episodes);
-console.log(JSON.stringify({ show: show.name, sourceUrl: show.url, episodesWithoutText: withoutText, seasons }, null, 1));
+console.log(JSON.stringify({ tmdbId, show: show.name, sourceUrl: show.url, episodesWithoutText: withoutText, seasons }, null, 1));
