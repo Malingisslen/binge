@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  WATCH_FIRST, NODES, EDGES, buildEntry, watchFirstFor, pickWatchFirstSeason, prereqState, unseenMustCount, isDone,
+  ruleTier, WATCH_FIRST, NODES, EDGES, buildEntry, watchFirstFor, pickWatchFirstSeason, prereqState, unseenMustCount, isDone,
   type WatchFirstPrereq, type WatchFirstEntry,
 } from './watchFirst';
 
@@ -89,7 +89,7 @@ describe('narrow needs', () => {
   });
 
   it('counts any progress in a narrow title as done, but not in a whole one', () => {
-    const narrow: WatchFirstPrereq = { mediaType: 'tv', id: 2, season: 2, seasonEpisodes: 8, tier: 'must', label: 'S', year: 2000, reason: 'x', narrow: true };
+    const narrow: WatchFirstPrereq = { mediaType: 'tv', id: 2, season: 2, seasonEpisodes: 8, tier: 'must', label: 'S', year: 2000, lane: 'L', reason: 'x', narrow: true };
     expect(isDone(narrow, 'started')).toBe(true);
     expect(isDone({ ...narrow, narrow: undefined }, 'started')).toBe(false);
     expect(isDone(narrow, 'unseen')).toBe(false);
@@ -108,18 +108,38 @@ describe('cumulative lists', () => {
     expect(entry.prereqs.find((p) => p.label === 'The Avengers')!.via).toBeUndefined();
   });
 
-  it('"nice" titles do not pull in their own prerequisites', () => {
+  // Decided with Malin 2026-11-29 (replaces "nice titles do not pull in their own prerequisites"):
+  // what a "nice" title needs comes along, but only as "Bra att ha sett".
+  it('what sits behind a "nice" link is "Bra att ha sett", the weakest link deciding', () => {
+    const entry = watchFirstFor('movie', 453395)!;
+    const tierOf = (label: string) => entry.prereqs.find((p) => p.label === label)?.tier;
+    // WandaVision is a "must" and names Infinity War as "nice"; Infinity War needs Guardians as "must".
+    expect(tierOf('Avengers: Infinity War')).toBe('nice');
+    expect(tierOf('Guardians of the Galaxy')).toBe('nice');
+    expect(tierOf('Avengers: Endgame')).toBe('nice');
+    expect(tierOf('Thor: The Dark World')).toBe('nice');
+    expect(entry.prereqs.filter((p) => p.tier === 'must').map((p) => p.label)).toEqual([
+      'Doctor Strange', 'WandaVision',
+    ]);
+  });
+
+  it('a title keeps its own level when it is both a direct need and behind another title', () => {
     const entry = watchFirstFor('tv', 84958, 2)!;
-    expect(entry.prereqs.filter((p) => p.tier === 'must').map((p) => p.label)).toEqual(['Loki · säsong 1']);
-    expect(entry.prereqs.some((p) => p.label === 'Avengers: Infinity War' && p.tier === 'nice')).toBe(true);
+    expect(entry.prereqs.find((p) => p.label === 'Loki · säsong 1')!.tier).toBe('must');
+    expect(entry.prereqs.find((p) => p.label === 'The Avengers')!.tier).toBe('nice');
+  });
+
+  it('a "narrow" title does not bring its own prerequisites along', () => {
+    const entry = watchFirstFor('tv', 84958, 2)!;
     expect(entry.prereqs.some((p) => p.label === 'Guardians of the Galaxy')).toBe(false);
+    expect(entry.prereqs.some((p) => p.label === 'Avengers: Infinity War' && p.narrow)).toBe(true);
   });
 
   it('says who needed a "nice" title when it came from another title on the list', () => {
     const entry = watchFirstFor('movie', 453395)!;
     const ultron = entry.prereqs.find((p) => p.label === 'Avengers: Age of Ultron')!;
     expect(ultron.tier).toBe('nice');
-    expect(ultron.via).toEqual(['WandaVision']);
+    expect([...(ultron.via ?? [])].sort()).toEqual(['Avengers: Infinity War', 'WandaVision']);
     expect(entry.prereqs.find((p) => p.label.startsWith('Spider-Man'))!.via).toBeUndefined();
   });
 
@@ -153,8 +173,8 @@ describe('pickWatchFirstSeason', () => {
   });
 });
 
-const film: WatchFirstPrereq = { mediaType: 'movie', id: 1, tier: 'must', label: 'F', year: 2000, reason: 'x' };
-const s2: WatchFirstPrereq = { mediaType: 'tv', id: 2, season: 2, seasonEpisodes: 8, tier: 'must', label: 'S', year: 2000, reason: 'x' };
+const film: WatchFirstPrereq = { mediaType: 'movie', id: 1, tier: 'must', label: 'F', year: 2000, lane: 'L', reason: 'x' };
+const s2: WatchFirstPrereq = { mediaType: 'tv', id: 2, season: 2, seasonEpisodes: 8, tier: 'must', label: 'S', year: 2000, lane: 'L', reason: 'x' };
 
 describe('prereqState', () => {
   it('films: only status sedd counts as seen', () => {
@@ -175,10 +195,45 @@ describe('prereqState', () => {
 describe('unseenMustCount', () => {
   it('counts only unseen "must" rows', () => {
     const entry: WatchFirstEntry = {
-      target: { mediaType: 'movie', id: 9 }, universe: 'T',
+      target: { mediaType: 'movie', id: 9 }, targetLabel: 'T', targetYear: 2000, universe: 'T',
       prereqs: [film, { ...film, id: 3 }, { ...film, id: 4, tier: 'nice' }],
     };
     const items: Record<string, { status: string }> = { movie_1: { status: 'sedd' } };
     expect(unseenMustCount(entry, (m, id) => items[`${m}_${id}`])).toBe(1);
+  });
+});
+
+describe('level rule', () => {
+  it('a direct continuation, or two guides that agree, is "must"; one guide is "nice"', () => {
+    expect(ruleTier({ continuation: true })).toBe('must');
+    expect(ruleTier({ guides: ['A', 'B'] })).toBe('must');
+    expect(ruleTier({ guides: ['A'] })).toBe('nice');
+    expect(ruleTier({})).toBeUndefined();
+  });
+
+  it('an edge that names its sources has the level the rule gives it', () => {
+    for (const needs of Object.values(EDGES)) {
+      for (const n of needs) {
+        const expected = ruleTier(n);
+        if (expected) expect(n.tier).toBe(expected);
+      }
+    }
+  });
+
+  it('every edge that says "direct continuation" is marked as one', () => {
+    const wording = /fortsätter direkt|direkt fortsättning|bygger direkt på|fortsätter där/;
+    for (const needs of Object.values(EDGES)) {
+      for (const n of needs.filter((x) => wording.test(x.reason))) expect(n.continuation).toBe(true);
+    }
+  });
+});
+
+describe('lanes', () => {
+  it('every title sits in a strand, and a list holds titles of one universe', () => {
+    for (const n of NODES) expect(n.lane.trim().length).toBeGreaterThan(0);
+    const universe = new Map(NODES.map((n) => [keyOf(n.ref), n.universe]));
+    for (const e of WATCH_FIRST) {
+      for (const p of e.prereqs) expect(universe.get(keyOf(p))).toBe(e.universe);
+    }
   });
 });

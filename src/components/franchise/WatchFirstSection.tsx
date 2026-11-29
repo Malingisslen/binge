@@ -3,14 +3,18 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Check, Plus } from 'lucide-react';
+import { useQueries } from '@tanstack/react-query';
 import ClientOnly from '@/components/utils/ClientOnly';
 import { Button } from '@/components/ui/Button';
+import { Segmented } from '@/components/ui/Segmented';
+import { WatchFirstSchema } from './WatchFirstSchema';
+import { TMDB_STALE } from '@/lib/tmdb/cacheTiers';
 import { eyebrowClass } from '@/components/ui/Eyebrow';
 import { useWatchlist } from '@/hooks/useWatchlist';
 import { useAuth } from '@/hooks/useAuth';
 import { useSignedOutRedirect } from '@/hooks/useSignedOutRedirect';
 import { useToast } from '@/contexts/ToastContext';
-import { getMovieLite, getTVShowLite, titleHref } from '@/lib/tmdb/client';
+import { getMovieLite, getTVShowLite, posterUrl, titleHref } from '@/lib/tmdb/client';
 import { buildWatchlistAddPayload } from '@/lib/watchlist/buildAddPayload';
 import { preferOriginalTitle } from '@/lib/utils/preferOriginalTitle';
 import { DELETION_IN_PROGRESS_MESSAGE, isDeletionInProgressError } from '@/lib/deletionInProgressError';
@@ -55,16 +59,23 @@ const STATE_TEXT: Record<PrereqState, string> = {
   unseen: 'Inte sedd',
 };
 
+function headingOf(entry: WatchFirstEntry): string {
+  return `Se först · ${entry.universe}${entry.target.mediaType === 'tv' && entry.target.season != null ? ` · inför säsong ${entry.target.season}` : ''}`;
+}
+
 export function WatchFirstList({
   entry,
   getState,
   showSeen,
   footer,
+  hideHeader,
 }: {
   entry: WatchFirstEntry;
   getState: (p: WatchFirstPrereq) => PrereqState;
   showSeen: boolean;
   footer?: React.ReactNode;
+  /** The schema view's own header already says this. */
+  hideHeader?: boolean;
 }) {
   const musts = entry.prereqs.filter((p) => p.tier === 'must');
   const nices = entry.prereqs.filter((p) => p.tier === 'nice');
@@ -72,15 +83,16 @@ export function WatchFirstList({
 
   return (
     <div>
-      <div className="head">
-        <h2>
-          Se först · {entry.universe}
-          {entry.target.mediaType === 'tv' && entry.target.season != null ? ` · inför säsong ${entry.target.season}` : ''}
-        </h2>
-      </div>
-      <p style={{ margin: '0 0 14px', color: 'var(--ink-2)', fontSize: 'var(--fs-base)' }}>
-        {allMustSeen ? 'Du har sett allt som bör ses först.' : 'Se i ordning.'}
-      </p>
+      {!hideHeader && (
+        <>
+          <div className="head">
+            <h2>{headingOf(entry)}</h2>
+          </div>
+          <p style={{ margin: '0 0 14px', color: 'var(--ink-2)', fontSize: 'var(--fs-base)' }}>
+            {allMustSeen ? 'Du har sett allt som bör ses först.' : 'Se i ordning.'}
+          </p>
+        </>
+      )}
       {musts.length > 0 && (
         <Group title="Bör ses" tone="must" items={musts} start={1} getState={getState} showSeen={showSeen} />
       )}
@@ -139,7 +151,7 @@ function Group({
                 )}
                 {p.via && p.via.length > 0 && (
                   <span style={{ display: 'block', color: 'var(--ink-3)', fontSize: 'var(--fs-sm)' }}>
-                    Krävs för {p.via.join(', ')}
+                    {p.tier === 'must' ? 'Krävs för' : 'Bakgrund till'} {p.via.join(', ')}
                   </span>
                 )}
               </span>
@@ -169,6 +181,22 @@ function WatchFirstEnriched({ entry }: { entry: WatchFirstEntry }) {
   const { show: toast } = useToast();
   const [adding, setAdding] = useState(false);
   const signedOut = !authLoading && uid == null;
+  const [view, setView] = useState<'schema' | 'lista'>('schema');
+
+  // Posters come from the same lite caches the calendar fills; one request per distinct title.
+  const refs = [entry.target, ...entry.prereqs].filter(
+    (r, i, all) => all.findIndex((q) => q.mediaType === r.mediaType && q.id === r.id) === i,
+  );
+  const posterQueries = useQueries({
+    queries: refs.map((r) => ({
+      queryKey: [r.mediaType === 'movie' ? 'movie-lite' : 'tv-lite', r.id],
+      queryFn: ({ signal }: { signal?: AbortSignal }) =>
+        r.mediaType === 'movie' ? getMovieLite(r.id, { signal }) : getTVShowLite(r.id, { signal }),
+      staleTime: TMDB_STALE.LITE_DETAIL,
+    })),
+  });
+  const posterPaths = new Map(refs.map((r, i) => [`${r.mediaType}_${r.id}`, posterQueries[i]?.data?.poster_path ?? null]));
+  const posterOf = (r: { mediaType: 'movie' | 'tv'; id: number }) => posterUrl(posterPaths.get(`${r.mediaType}_${r.id}`) ?? null, 'w92');
 
   // A link from the Vill se badge lands on #se-forst before this section has its final
   // height, so the browser's own hash scroll misses. Scroll once it has mounted.
@@ -222,16 +250,68 @@ function WatchFirstEnriched({ entry }: { entry: WatchFirstEntry }) {
     }
   }
 
-  const footer = addable.length > 0 && (
+  const addButton = addable.length > 0 && (
     <Button
       onClick={() => (signedOut ? goToLogin() : void addAll())}
       disabled={!signedOut && (adding || !libraryKnown)}
-      variant="ghost" size="sm" className="inline-flex items-center gap-1"
+      variant="acc" size="sm" className="inline-flex items-center gap-1"
     >
       <Plus size={12} />
-      {addable.length === 1 ? 'Lägg till 1 osedd som bör ses' : `Lägg till ${addable.length} osedda som bör ses`}
+      {addable.length === 1 ? 'Lägg till 1 osedd i Vill se' : `Lägg till ${addable.length} osedda i Vill se`}
     </Button>
   );
 
-  return <WatchFirstList entry={entry} getState={getState} showSeen footer={footer} />;
+  const musts = entry.prereqs.filter((p) => p.tier === 'must');
+  const seenMusts = musts.filter((p) => isDone(p, getState(p))).length;
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap', marginBottom: 6 }}>
+        <div>
+          <h2 style={{ margin: 0 }}>{headingOf(entry)}</h2>
+          <p style={{ margin: '2px 0 0', color: 'var(--ink-2)', fontSize: 'var(--fs-base)' }}>
+            {seenMusts === musts.length && musts.length > 0
+              ? 'Du har sett allt som bör ses först.'
+              : `Det här behöver du ha sett före ${entry.targetLabel}`}
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Segmented<'schema' | 'lista'>
+            ariaLabel="Visning" value={view} onChange={setView}
+            options={[{ value: 'schema', label: 'Schema' }, { value: 'lista', label: 'Lista' }]}
+          />
+          {addButton}
+        </div>
+      </div>
+      {musts.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '14px 0 12px', color: 'var(--ink-2)', fontSize: 'var(--fs-base)' }}>
+          <span>
+            <b style={{ color: 'var(--ink)' }}>{seenMusts} av {musts.length}</b> som bör ses är sedda
+          </span>
+          <span aria-hidden style={{ flex: '0 1 180px', minWidth: 60, height: 6, borderRadius: 3, background: 'var(--rule-2)', overflow: 'hidden' }}>
+            <span style={{ display: 'block', height: '100%', width: `${(seenMusts / musts.length) * 100}%`, background: 'var(--season-done)' }} />
+          </span>
+        </div>
+      )}
+      {view === 'schema' ? (
+        <>
+          <Legend />
+          <WatchFirstSchema entry={entry} getState={getState} posterOf={posterOf} />
+        </>
+      ) : (
+        <WatchFirstList entry={entry} getState={getState} showSeen hideHeader />
+      )}
+    </div>
+  );
+}
+
+function Legend() {
+  const line = (style: React.CSSProperties) => <i aria-hidden style={{ display: 'inline-block', width: 22, height: 0, ...style }} />;
+  return (
+    <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 'var(--fs-sm)', color: 'var(--ink-2)', marginBottom: 12 }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{line({ borderTop: '2px solid var(--acc-deep)' })}Krävs</span>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{line({ borderTop: '2px dotted var(--ink-3)' })}Valfritt</span>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{line({ borderTop: '2px solid var(--season-done)' })}Du har sett det</span>
+    </div>
+  );
 }
