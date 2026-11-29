@@ -13,7 +13,7 @@ for (const m of src.matchAll(/^\s+movie\((\d+), '([^']+)', (\d+), '([\d-]+)'/gm)
 for (const m of src.matchAll(/^\s+show\((\d+), '([^']+)', (\d+), '([\d-]+)'/gm)) {
   rows.push({ type: 'tv', id: m[1], label: m[2], year: m[3], date: m[4] });
 }
-for (const m of src.matchAll(/^\s+season\((\d+), (\d+), '([^']+)', (\d+), '([\d-]+)', '[^']+'(?:, (\d+))?\)/gm)) {
+for (const m of src.matchAll(/^\s+season\((\d+), (\d+), '([^']+)', (\d+), '([\d-]+)', '[^']+', '[^']+'(?:, (\d+))?\)/gm)) {
   rows.push({ type: 'tv', id: m[1], season: m[2], label: m[3], year: m[4], date: m[5], eps: m[6] });
 }
 // A row the patterns above miss would pass unchecked, so the counts must agree.
