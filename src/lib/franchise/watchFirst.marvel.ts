@@ -5,9 +5,10 @@
 // Run `node scripts/verify-watch-first.mjs` after editing: ids, dates and episode counts are
 // checked against TMDB there.
 //
-// Open: What If...?, Ms. Marvel's own list, She-Hulk, Secret Invasion, Echo, Agatha All Along,
-// Daredevil: Born Again, Ironheart and Wonder Man have no guide read yet and so no list.
-import { k, movie, need, season, type Need, type Node } from './watchFirst.model';
+// What If...? and Ms. Marvel have no list: the guides read name nothing a title needs.
+// "Valfritt" recommendations come last, in OPTIONAL: a guide that only mentions a title, or
+// says it can be skipped, is left out.
+import { k, movie, need, season, show, type Need, type Node } from './watchFirst.model';
 
 export const MARVEL_NODES: Node[] = [
   movie(1726, 'Iron Man', 2008, '2008-04-30', 'Marvel', 'Iron Man'),
@@ -43,6 +44,16 @@ export const MARVEL_NODES: Node[] = [
   movie(634649, 'Spider-Man: No Way Home', 2021, '2021-12-15', 'Marvel', 'Spider-Man'),
   season(92749, 1, 'Moon Knight', 2022, '2022-03-30', 'Marvel', 'Moon Knight', 6),
   movie(453395, 'Doctor Strange in the Multiverse of Madness', 2022, '2022-05-04', 'Marvel', 'Doctor Strange'),
+  season(114472, 1, 'Secret Invasion', 2023, '2023-06-21', 'Marvel', 'Secret Invasion', 6),
+  season(138501, 1, 'Agatha All Along', 2024, '2024-09-18', 'Marvel', 'Agatha All Along', 9),
+  season(114471, 1, 'Ironheart', 2025, '2025-06-24', 'Marvel', 'Ironheart', 6),
+  season(198178, 1, 'Wonder Man', 2026, '2026-01-26', 'Marvel', 'Wonder Man', 8),
+  season(92783, 1, 'She-Hulk: Attorney at Law', 2022, '2022-08-18', 'Marvel', 'She-Hulk', 9),
+  season(122226, 1, 'Echo', 2024, '2024-01-09', 'Marvel', 'Echo', 5),
+  show(61889, 'Daredevil (Netflix)', 2015, '2015-04-10', 'Marvel', 'Daredevil'),
+  show(62285, 'The Defenders', 2017, '2017-08-18', 'Marvel', 'Daredevil'),
+  show(67178, 'The Punisher', 2017, '2017-11-17', 'Marvel', 'Daredevil'),
+  season(202555, 1, 'Daredevil: Born Again', 2025, '2025-03-04', 'Marvel', 'Daredevil', 9),
   season(92782, 1, 'Ms. Marvel', 2022, '2022-06-08', 'Marvel', 'Ms. Marvel', 6),
   movie(616037, 'Thor: Love and Thunder', 2022, '2022-07-06', 'Marvel', 'Thor'),
   movie(505642, 'Black Panther: Wakanda Forever', 2022, '2022-11-09', 'Marvel', 'Black Panther'),
@@ -88,6 +99,15 @@ const MS_MARVEL = k('tv', 92782, 1);
 const QUANTUMANIA = k('movie', 640146);
 const LOKI_S2 = k('tv', 84958, 2);
 const BRAVE_NEW_WORLD = k('movie', 822119);
+const FIRST_AVENGER = k('movie', 1771);
+const SECRET_INVASION = k('tv', 114472, 1);
+const SHE_HULK = k('tv', 92783, 1);
+const ECHO = k('tv', 122226, 1);
+const DAREDEVIL = k('tv', 61889);
+const DEFENDERS = k('tv', 62285);
+const PUNISHER = k('tv', 67178);
+const SHANG_CHI = k('movie', 566525);
+const MARVELS = k('movie', 609681);
 
 // Guides, by the name an edge cites them under.
 const TOMS = "Tom's Guide";
@@ -239,4 +259,149 @@ export const MARVEL_EDGES: Record<string, Need[]> = {
     need(HAWKEYE, 'Två avsnitt hänger ihop med filmen.', { guides: [GAMES], note: 'Avsnitt 4 och 5 räcker.', narrow: true }),
     need(ANT_MAN_WASP, 'Nämns som ett måste av TheWrap.', { guides: [WRAP] }),
   ],
+  [k('tv', 114472, 1)]: [
+    need(CAPTAIN_MARVEL, 'Figuren från filmen är med i serien.', { guides: [TOMS, WRAP] }),
+  ],
+  [k('tv', 138501, 1)]: [
+    need(WANDAVISION, 'Serien fortsätter på en figur därifrån.', { guides: [GAMES] }),
+  ],
+  [k('tv', 114471, 1)]: [
+    need(STRANGE, 'Introducerar magin som serien använder.', { guides: [GAMES, 'JustWatch'] }),
+    need(k('movie', 453395), 'Fortsättningen på magin i filmen före.', { guides: [GAMES] }),
+    need(BLACK_PANTHER, 'Bakgrund till seriens värld.', { guides: ['JustWatch'] }),
+    need(k('movie', 505642), 'Fortsättningen på Wakanda-filmen.', { guides: ['JustWatch'] }),
+  ],
+  [k('tv', 198178, 1)]: [
+    need(IRON_MAN_3, 'Nödvändig bakgrund enligt TechRadar.', { guides: ['TechRadar'] }),
+    need(k('movie', 566525), 'Nödvändig bakgrund enligt TechRadar.', { guides: ['TechRadar'] }),
+  ],
 };
+
+const HDD = 'High Def Digest';
+const GEEK = 'The Geek Twins';
+const COMICBOOK = 'Comicbook.com';
+const ITM = 'Inside the Magic';
+const GMA = 'Good Morning America';
+const BUSTLE = 'Bustle';
+const MARY_SUE = 'The Mary Sue';
+const TECHRADAR = 'TechRadar';
+
+/** Titles a guide recommends as optional, added to a target's list unless it already has the edge. */
+const OPTIONAL: Record<string, Need[]> = {
+  [CIVIL_WAR]: [
+    need(FIRST_AVENGER, 'Bakgrund till Captain America.', { optional: ['TIME'] }),
+    need(IRON_MAN, 'Ger sammanhang till gruppen.', { optional: ['TIME'] }),
+    need(IRON_MAN_2, 'Ger sammanhang till gruppen.', { optional: ['TIME'] }),
+    need(ANT_MAN, 'Introducerar en av figurerna.', { optional: ['TIME'] }),
+  ],
+  [HOMECOMING]: [need(AVENGERS, 'Bakgrund till världen.', { optional: ['CinemaBlend'] }), need(IRON_MAN_3, 'Bakgrund till Tony Stark.', { optional: ['CinemaBlend'] })],
+  [ULTRON]: [need(GUARDIANS, 'Gruppen nämns i filmen.', { optional: ['Dallas Morning News'] })],
+  [BLACK_PANTHER]: [need(ULTRON, 'Bakgrund.', { optional: [HDD] }), need(GUARDIANS_2, 'Bakgrund.', { optional: [BUSTLE] })],
+  [ANT_MAN_WASP]: [
+    need(CIVIL_WAR, 'Förklarar läget för huvudpersonen.', { optional: [GEEK, COMICBOOK] }),
+    need(ULTRON, 'Bakgrund.', { optional: [GEEK] }),
+    need(FIRST_AVENGER, 'Bakgrund.', { optional: [COMICBOOK] }),
+  ],
+  [ENDGAME]: [need(STRANGE, 'Bonus inför filmen.', { optional: [GMA] }), need(BLACK_PANTHER, 'Bonus inför filmen.', { optional: [GMA] })],
+  [BLACK_WIDOW]: [
+    need(INFINITY_WAR, 'Bakgrund.', { optional: [TOMS, 'Looper'] }),
+    need(CAPTAIN_MARVEL, 'Bakgrund.', { optional: ['Looper'] }),
+    need(RAGNAROK, 'Bakgrund.', { optional: ['Looper'] }),
+  ],
+  [SHANG_CHI]: [
+    need(IRON_MAN, 'Bakgrund.', { optional: ['Collider', 'Screen Rant'] }),
+    need(STRANGE, 'Bakgrund.', { optional: ['Collider', 'Screen Rant'] }),
+    need(HULK, 'Bakgrund.', { optional: ['Collider', 'Screen Rant'] }),
+    need(FAR_FROM_HOME, 'Bakgrund.', { optional: ['Collider'] }),
+  ],
+  [NO_WAY_HOME]: [
+    need(CIVIL_WAR, 'Bakgrund.', { optional: [GAMES, ITM] }),
+    need(INFINITY_WAR, 'Bakgrund.', { optional: [GAMES, ITM] }),
+    need(ENDGAME, 'Bakgrund.', { optional: [GAMES, ITM] }),
+    need(STRANGE, 'Bakgrund.', { optional: [GAMES, ITM] }),
+    need(LOKI_S1, 'Bakgrund.', { optional: [GAMES, ITM] }),
+  ],
+  [k('movie', 453395)]: [
+    need(NO_WAY_HOME, 'Där Strange senast sågs.', { optional: [TOMS] }),
+    need(LOKI_S1, 'Bakgrund.', { optional: [GAMES, TOMS] }),
+    need(ENDGAME, 'Bakgrund.', { optional: [TOMS] }),
+    need(INFINITY_WAR, 'Bakgrund.', { optional: [TOMS] }),
+    need(ULTRON, 'Bakgrund.', { optional: [TOMS] }),
+  ],
+  [k('movie', 616037)]: [
+    need(AVENGERS, 'Bakgrund.', { optional: [WRAP, TOMS] }),
+    need(ULTRON, 'Bakgrund.', { optional: [WRAP, TOMS] }),
+    need(WANDAVISION, 'Bakgrund.', { optional: [WRAP, TOMS] }),
+    need(LOKI_S1, 'Bakgrund.', { optional: [WRAP, TOMS] }),
+  ],
+  [k('movie', 505642)]: [
+    need(ULTRON, 'Bakgrund.', { optional: [WRAP] }),
+    need(CIVIL_WAR, 'Bakgrund.', { optional: [WRAP, TOMS] }),
+    need(INFINITY_WAR, 'Bakgrund.', { optional: [WRAP] }),
+    need(ENDGAME, 'Bakgrund.', { optional: [WRAP] }),
+    need(FALCON_WINTER, 'Bakgrund.', { optional: [WRAP, TOMS] }),
+    need(BLACK_WIDOW, 'Bakgrund.', { optional: [WRAP, TOMS] }),
+  ],
+  [QUANTUMANIA]: [need(INFINITY_WAR, 'Bakgrund.', { optional: ['Den of Geek'] }), need(CIVIL_WAR, 'Bakgrund.', { optional: ['Den of Geek'] })],
+  [MARVELS]: [
+    need(SECRET_INVASION, 'Bakgrund.', { optional: [TECHRADAR] }),
+    need(ENDGAME, 'Bakgrund.', { optional: [TOMS, TECHRADAR] }),
+    need(SHANG_CHI, 'Bakgrund.', { optional: [TECHRADAR] }),
+    need(FAR_FROM_HOME, 'Bakgrund.', { optional: [GAMES] }),
+  ],
+  [k('movie', 533535)]: [need(AVENGERS, 'Bakgrund.', { optional: [GAMES] })],
+  [BRAVE_NEW_WORLD]: [need(WINTER_SOLDIER, 'Bakgrund.', { optional: [WRAP] }), need(CIVIL_WAR, 'Bakgrund.', { optional: [WRAP] })],
+  [k('movie', 986056)]: [
+    need(FALCON_WINTER, 'Bakgrund.', { optional: [WRAP] }),
+    need(FIRST_AVENGER, 'Bakgrund.', { optional: [GAMES] }),
+    need(WINTER_SOLDIER, 'Bakgrund.', { optional: [GAMES] }),
+    need(CIVIL_WAR, 'Bakgrund.', { optional: [GAMES] }),
+    need(ENDGAME, 'Bakgrund.', { optional: [GAMES] }),
+  ],
+  [WANDAVISION]: [need(CIVIL_WAR, 'Bakgrund.', { optional: ['CBR'] }), need(CAPTAIN_MARVEL, 'Bakgrund.', { optional: ['CBR'] })],
+  [LOKI_S1]: [
+    need(AVENGERS, 'Bakgrund.', { optional: [BUSTLE, 'Pocket-lint'] }),
+    need(DARK_WORLD, 'Bakgrund.', { optional: [BUSTLE] }),
+    need(RAGNAROK, 'Bakgrund.', { optional: [BUSTLE] }),
+    need(ANT_MAN_WASP, 'Bakgrund.', { optional: [BUSTLE] }),
+    need(WANDAVISION, 'Bakgrund.', { optional: [BUSTLE] }),
+  ],
+  [LOKI_S2]: [
+    need(AVENGERS, 'Bakgrund.', { optional: [MARY_SUE] }),
+    need(THOR, 'Bakgrund.', { optional: [MARY_SUE] }),
+    need(DARK_WORLD, 'Bakgrund.', { optional: [MARY_SUE] }),
+    need(RAGNAROK, 'Bakgrund.', { optional: [MARY_SUE] }),
+    need(INFINITY_WAR, 'Bakgrund.', { optional: [MARY_SUE] }),
+    need(ENDGAME, 'Bakgrund.', { optional: [MARY_SUE] }),
+    need(QUANTUMANIA, 'Bara eftertextsscenen hör till säsongen.', { optional: [MARY_SUE], note: 'Bara eftertextsscenen.', narrow: true }),
+  ],
+  [SECRET_INVASION]: [need(INFINITY_WAR, 'Bakgrund.', { optional: [WRAP] })],
+  [k('tv', 138501, 1)]: [need(k('movie', 453395), 'Bakgrund.', { optional: [WRAP] })],
+  [SHE_HULK]: [need(AVENGERS, 'Bakgrund.', { optional: ['Android Authority'] }), need(ULTRON, 'Bakgrund.', { optional: ['Android Authority'] })],
+  [ECHO]: [need(HAWKEYE, 'Seriens direkta föregångare.', { optional: ['Inverse', 'Gizmodo'] }), need(DAREDEVIL, 'Bakgrund.', { optional: ['Gizmodo'] })],
+  [k('tv', 202555, 1)]: [
+    need(DAREDEVIL, 'Den mest uppenbara förberedelsen.', { guides: [GAMES], optional: [WRAP] }),
+    need(DEFENDERS, 'Bakgrund.', { optional: [GAMES] }),
+    need(PUNISHER, 'Bakgrund.', { optional: [GAMES] }),
+    need(HAWKEYE, 'Bakgrund.', { optional: [WRAP, GAMES] }),
+    need(ECHO, 'Bakgrund.', { optional: [WRAP, GAMES] }),
+    need(NO_WAY_HOME, 'Bakgrund.', { optional: [WRAP, GAMES] }),
+    need(SHE_HULK, 'Bakgrund.', { optional: [WRAP, GAMES] }),
+  ],
+  [k('tv', 114471, 1)]: [
+    need(IRON_MAN, 'Bakgrund.', { optional: [GAMES, 'JustWatch'] }),
+    need(IRON_MAN_2, 'Bakgrund.', { optional: [GAMES, 'JustWatch'] }),
+    need(IRON_MAN_3, 'Bakgrund.', { optional: [GAMES, 'JustWatch'] }),
+  ],
+  [k('tv', 198178, 1)]: [
+    need(HOMECOMING, 'Bakgrund.', { optional: [TECHRADAR] }),
+    need(NO_WAY_HOME, 'Bakgrund.', { optional: [TECHRADAR] }),
+    need(MS_MARVEL, 'Bakgrund.', { optional: [TECHRADAR] }),
+    need(SHE_HULK, 'Bakgrund.', { optional: [TECHRADAR] }),
+  ],
+};
+
+for (const [target, extra] of Object.entries(OPTIONAL)) {
+  const list = (MARVEL_EDGES[target] ??= []);
+  for (const e of extra) if (!list.some((x) => x.to === e.to)) list.push(e);
+}

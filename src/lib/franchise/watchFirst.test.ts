@@ -103,8 +103,8 @@ describe('cumulative lists', () => {
     expect(labels).toContain('Avengers: Infinity War');
     expect(labels).toContain('Guardians of the Galaxy');
     const guardians = entry.prereqs.find((p) => p.label === 'Guardians of the Galaxy')!;
-    // Infinity War needs it, and so does Guardians Vol. 2 (optional for Endgame, but still a title that needs it).
-    expect([...(guardians.via ?? [])].sort()).toEqual(['Avengers: Infinity War', 'Guardians of the Galaxy Vol. 2']);
+    // Infinity War needs it, and so do Guardians Vol. 2 and Age of Ultron (optional for Endgame, but still titles that need it).
+    expect([...(guardians.via ?? [])].sort()).toEqual(['Avengers: Age of Ultron', 'Avengers: Infinity War', 'Guardians of the Galaxy Vol. 2']);
     // Endgame itself needs The Avengers, so that row says nothing about who else needs it.
     expect(entry.prereqs.find((p) => p.label === 'The Avengers')!.via).toBeUndefined();
   });
@@ -166,7 +166,11 @@ describe('cumulative lists', () => {
     expect(ruleTier({ continuation: true })).toBe('must');
     expect(ruleTier({ guides: ['A', 'B'] })).toBe('must');
     expect(ruleTier({ guides: ['A'] })).toBe('nice');
+    expect(ruleTier({ optionalGuides: ['A'] })).toBe('nice');
+    expect(ruleTier({ optionalGuides: ['A', 'B'] })).toBe('nice');
+    expect(ruleTier({ guides: ['A'], optionalGuides: ['B'] })).toBe('nice');
     expect(ruleTier({})).toBeUndefined();
+    expect(need('x', 'r', { optional: ['A'] }).tier).toBe('nice');
     expect(need('x', 'r', { continuation: true }).tier).toBe('must');
     expect(need('x', 'r', { guides: ['A'] }).tier).toBe('nice');
     expect(() => need('x', 'r')).toThrow();

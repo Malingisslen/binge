@@ -61,8 +61,10 @@ export interface Need {
   narrow?: boolean;
   /** The title picks up directly where the needed one ends. */
   continuation?: boolean;
-  /** Fixed guides that name this need. */
+  /** Fixed guides that call this need required. */
   guides?: string[];
+  /** Fixed guides that recommend it as optional ("valfritt"), never a mere mention. */
+  optionalGuides?: string[];
 }
 
 export const key = (r: WatchFirstRef): string => `${r.mediaType}:${r.id}:${r.season ?? ''}`;
@@ -80,27 +82,33 @@ export const show = (id: number, label: string, year: number, date: string, univ
 });
 
 /** The level the rule gives an edge that names its sources. Undefined while none are named. */
-export function ruleTier(need: Pick<Need, 'continuation' | 'guides'>): WatchFirstTier | undefined {
+export function ruleTier(need: Pick<Need, 'continuation' | 'guides' | 'optionalGuides'>): WatchFirstTier | undefined {
   if (need.continuation) return 'must';
-  if (!need.guides) return undefined;
-  return need.guides.length >= 2 ? 'must' : 'nice';
+  const required = need.guides?.length ?? 0;
+  if (required >= 2) return 'must';
+  if (required === 1 || (need.optionalGuides?.length ?? 0) >= 1) return 'nice';
+  return undefined;
 }
 
 /**
  * An edge whose level comes from the rule: a direct continuation, or two fixed guides that
- * name the title as needed, is "Bör ses"; one guide is "Bra att ha sett". `guides` lists the
- * guides that call it needed, so an edge with neither a guide nor a continuation is refused.
+ * call the title required, is "Bör ses"; one guide calling it required, or any guide
+ * recommending it as optional, is "Bra att ha sett". An edge with no source at all is refused.
  */
 export function need(
   to: string,
   reason: string,
-  opts: { guides?: string[]; continuation?: true; note?: string; narrow?: true } = {},
+  opts: { guides?: string[]; optional?: string[]; continuation?: true; note?: string; narrow?: true } = {},
 ): Need {
   const guides = opts.guides ?? [];
-  if (!opts.continuation && guides.length === 0) throw new Error(`Edge to ${to} names no guide and is no continuation`);
-  const tier = ruleTier({ continuation: opts.continuation, guides }) as WatchFirstTier;
+  const optionalGuides = opts.optional ?? [];
+  if (!opts.continuation && guides.length === 0 && optionalGuides.length === 0) {
+    throw new Error(`Edge to ${to} names no guide and is no continuation`);
+  }
+  const tier = ruleTier({ continuation: opts.continuation, guides, optionalGuides }) as WatchFirstTier;
   return {
     to, tier, reason, guides,
+    ...(optionalGuides.length > 0 ? { optionalGuides } : {}),
     ...(opts.continuation ? { continuation: true } : {}),
     ...(opts.note ? { note: opts.note } : {}),
     ...(opts.narrow ? { narrow: true } : {}),
