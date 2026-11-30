@@ -8,6 +8,8 @@ import ClientOnly from '@/components/utils/ClientOnly';
 import { Button } from '@/components/ui/Button';
 import { Segmented } from '@/components/ui/Segmented';
 import { WatchFirstSchema } from './WatchFirstSchema';
+import { readingNumbers } from '@/lib/franchise/schemaLayout';
+import { key } from '@/lib/franchise/watchFirst.model';
 import { TMDB_STALE } from '@/lib/tmdb/cacheTiers';
 import { eyebrowClass } from '@/components/ui/Eyebrow';
 import { useWatchlist } from '@/hooks/useWatchlist';
@@ -25,8 +27,8 @@ import {
 
 /**
  * "Se först": what to watch before this title, in order, in two groups. "Bör ses" is
- * what the title needs; "Bra att ha sett" is optional and numbered after it, so the whole
- * list is one continuous order. Tier is told by the group heading and a text label, not by
+ * what the title needs; "Bra att ha sett" is optional; both are numbered in one release order,
+ * as in the tree. Tier is told by the group heading and a text label, not by
  * colour alone. Data: src/lib/franchise/watchFirst.ts. Renders nothing for unmapped titles.
  *
  * The plain list is ClientOnly's fallback so it is in the static HTML; the library hooks
@@ -79,6 +81,7 @@ export function WatchFirstList({
 }) {
   const musts = entry.prereqs.filter((p) => p.tier === 'must');
   const nices = entry.prereqs.filter((p) => p.tier === 'nice');
+  const numbers = readingNumbers(entry);
   const allMustSeen = showSeen && musts.length > 0 && musts.every((p) => isDone(p, getState(p)));
 
   return (
@@ -94,10 +97,10 @@ export function WatchFirstList({
         </>
       )}
       {musts.length > 0 && (
-        <Group title="Bör ses" tone="must" items={musts} start={1} getState={getState} showSeen={showSeen} />
+        <Group title="Bör ses" tone="must" items={musts} numbers={numbers} getState={getState} showSeen={showSeen} />
       )}
       {nices.length > 0 && (
-        <Group title="Bra att ha sett (valfritt)" tone="nice" items={nices} start={musts.length + 1} getState={getState} showSeen={showSeen} />
+        <Group title="Bra att ha sett (valfritt)" tone="nice" items={nices} numbers={numbers} getState={getState} showSeen={showSeen} />
       )}
       {footer}
     </div>
@@ -105,12 +108,12 @@ export function WatchFirstList({
 }
 
 function Group({
-  title, tone, items, start, getState, showSeen,
+  title, tone, items, numbers, getState, showSeen,
 }: {
   title: string;
   tone: 'must' | 'nice';
   items: WatchFirstPrereq[];
-  start: number;
+  numbers: Map<string, number>;
   getState: (p: WatchFirstPrereq) => PrereqState;
   showSeen: boolean;
 }) {
@@ -121,7 +124,7 @@ function Group({
         {title}
       </h3>
       <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {items.map((p, i) => {
+        {items.map((p) => {
           const state = showSeen ? getState(p) : 'unseen';
           const seen = state === 'seen';
           return (
@@ -134,7 +137,7 @@ function Group({
               }}
             >
               <span style={{ fontWeight: 700, minWidth: 18, color: must ? 'var(--acc-deep)' : 'var(--ink-3)' }}>
-                {start + i}.
+                {numbers.get(key(p))}.
               </span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <Link href={titleHref(p.mediaType, p.id)} style={{ fontWeight: 600, color: 'var(--ink)' }}>
@@ -278,7 +281,7 @@ function WatchFirstEnriched({ entry }: { entry: WatchFirstEntry }) {
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <Segmented<'schema' | 'lista'>
             ariaLabel="Visning" value={view} onChange={setView}
-            options={[{ value: 'schema', label: 'Schema' }, { value: 'lista', label: 'Lista' }]}
+            options={[{ value: 'schema', label: 'Träd' }, { value: 'lista', label: 'Lista' }]}
           />
           {addButton}
         </div>

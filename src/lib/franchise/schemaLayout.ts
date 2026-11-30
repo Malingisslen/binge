@@ -1,6 +1,6 @@
-// Pure geometry for the "Se först" schema: strands (lanes) become rows of cards in release
-// order, every row runs into one shared line, and that line ends at the title being read
-// about. Kept free of React and Firebase so it can be tested on its own (code-style.md).
+// Pure geometry for the "Se först" schema: strands (lanes) become rows, each card sits one
+// column right of what it needs, and the titles the target needs directly run into it. Kept free of React and Firebase so it can be tested on its own (code-style.md).
+import { key } from './watchFirst.model';
 import { isDone, releaseDateOf, type PrereqState, type WatchFirstEntry, type WatchFirstPrereq } from './watchFirst';
 
 export const CARD_W = 190;
@@ -14,8 +14,6 @@ const LABEL_H = 22;
 const BUS_GAP = 50;
 const TARGET_GAP = 36;
 const CORNER = 12;
-/** A longer strand wraps onto another row, so a schema never grows wider than this many cards. */
-export const MAX_PER_ROW = 4;
 
 export type LinkTone = 'must' | 'nice' | 'seen';
 
@@ -23,8 +21,10 @@ export interface SchemaCard {
   prereq: WatchFirstPrereq;
   x: number;
   y: number;
-  /** Place in the reading order, for "Bör ses" only. */
-  number?: number;
+  /** Place in the one reading order of every listed title, release order. Optional ones are numbered too. */
+  number: number;
+  /** Optional ("Bra att ha sett"): drawn with a dashed ring, left out of the progress count. */
+  optional: boolean;
   done: boolean;
 }
 
@@ -34,7 +34,35 @@ export interface SchemaLayout {
   cards: SchemaCard[];
   target: { x: number; y: number };
   labels: { x: number; y: number; text: string }[];
-  links: { d: string; tone: LinkTone }[];
+  /** `chain` joins neighbours in a strand and runs into the target; `dep` is "this title needs that one". */
+  links: { d: string; tone: LinkTone; kind: 'chain' | 'dep'; from: string; to: string }[];
+}
+
+/** One reading order for every listed title, required and optional alike, by release date. */
+export function readingNumbers(entry: WatchFirstEntry): Map<string, number> {
+  const ordered = [...entry.prereqs].sort(
+    (a, b) => releaseDateOf(a).localeCompare(releaseDateOf(b)) || entry.prereqs.indexOf(a) - entry.prereqs.indexOf(b),
+  );
+  return new Map(ordered.map((p, i) => [key(p), i + 1]));
+}
+
+export const TARGET_KEY = 'target';
+
+/** Keys of everything on the way from a card to the target: what it needs, and what is needed through it. */
+export function pathOf(entry: WatchFirstEntry, cardKey: string): Set<string> {
+  const byKey = new Map(entry.prereqs.map((p) => [key(p), p]));
+  const out = new Set<string>([cardKey, TARGET_KEY]);
+  const needs = new Map<string, string[]>();
+  for (const p of entry.prereqs) for (const d of p.neededBy ?? []) needs.set(d, [...(needs.get(d) ?? []), key(p)]);
+  const down = [cardKey];
+  while (down.length > 0) {
+    for (const k of needs.get(down.pop() as string) ?? []) if (!out.has(k)) { out.add(k); down.push(k); }
+  }
+  const up = [cardKey];
+  while (up.length > 0) {
+    for (const k of byKey.get(up.pop() as string)?.neededBy ?? []) if (!out.has(k)) { out.add(k); up.push(k); }
+  }
+  return out;
 }
 
 interface Lane {
@@ -88,56 +116,85 @@ function intoBus(x1: number, y1: number, busX: number, x2: number, y2: number): 
   );
 }
 
+/**
+ * The column of every title: one further right than everything it needs, and never in the
+ * same column as another title of its strand. Titles are placed in reading order, so what a
+ * title needs is always placed before it unless the data makes two titles need each other.
+ */
+function columnsOf(entry: WatchFirstEntry, numbers: Map<string, number>, lanes: Lane[]): Map<string, number> {
+  const rowOf = new Map(lanes.flatMap((l) => l.cards.map((c) => [key(c), l.name] as const)));
+  const needsOf = new Map<string, string[]>();
+  for (const p of entry.prereqs) for (const d of p.neededBy ?? []) needsOf.set(d, [...(needsOf.get(d) ?? []), key(p)]);
+  const col = new Map<string, number>();
+  const laneNext = new Map<string, number>();
+  const placed = new Set<string>();
+  const queue = [...entry.prereqs].sort((a, b) => (numbers.get(key(a)) as number) - (numbers.get(key(b)) as number));
+  while (queue.length > 0) {
+    // The first title in reading order whose needs are all placed; the first one if none is ready.
+    const i = Math.max(0, queue.findIndex((p) => (needsOf.get(key(p)) ?? []).every((n) => placed.has(n))));
+    const [p] = queue.splice(i, 1);
+    const afterNeeds = Math.max(-1, ...(needsOf.get(key(p)) ?? []).map((n) => col.get(n) ?? -1)) + 1;
+    const c = Math.max(afterNeeds, laneNext.get(rowOf.get(key(p)) as string) ?? 0);
+    col.set(key(p), c);
+    laneNext.set(rowOf.get(key(p)) as string, c + 1);
+    placed.add(key(p));
+  }
+  return col;
+}
+
+/** A line from the right side of a card to the left side of the one that needs it. */
+function depPath(s: { x: number; y: number }, d: { x: number; y: number }): string {
+  const x1 = s.x + CARD_W, y1 = s.y + CARD_H / 2, y2 = d.y + CARD_H / 2;
+  if (y1 === y2) return `M${x1} ${y1}H${d.x}`;
+  const mid = Math.max(COL_GAP / 2, (d.x - x1) / 2);
+  return `M${x1} ${y1}C${x1 + mid} ${y1} ${d.x - mid} ${y2} ${d.x} ${y2}`;
+}
+
 export function layoutSchema(entry: WatchFirstEntry, stateOf: (p: WatchFirstPrereq) => PrereqState): SchemaLayout {
   const lanes = groupLanes(entry);
-  const numberOf = new Map<WatchFirstPrereq, number>();
-  entry.prereqs.forEach((p, i) => { if (p.tier === 'must') numberOf.set(p, i + 1); });
+  const numbers = readingNumbers(entry);
+  const columns = columnsOf(entry, numbers, lanes);
   const doneOf = (p: WatchFirstPrereq) => isDone(p, stateOf(p));
-  const toneBetween = (from: WatchFirstPrereq, to: WatchFirstPrereq): LinkTone =>
-    doneOf(from) ? 'seen' : to.tier === 'nice' ? 'nice' : 'must';
-
-  // Each lane becomes one or more rows of at most MAX_PER_ROW cards.
-  const rows: { lane: string; first: boolean; cards: WatchFirstPrereq[]; last: boolean }[] = [];
-  for (const lane of lanes) {
-    for (let i = 0; i < lane.cards.length; i += MAX_PER_ROW) {
-      rows.push({
-        lane: lane.name, first: i === 0, cards: lane.cards.slice(i, i + MAX_PER_ROW),
-        last: i + MAX_PER_ROW >= lane.cards.length,
-      });
-    }
-  }
+  const toneOf = (p: WatchFirstPrereq): LinkTone => (doneOf(p) ? 'seen' : p.tier === 'nice' ? 'nice' : 'must');
 
   const rowPitch = LABEL_H + CARD_H + ROW_GAP;
-  const rowsArea = rows.length * rowPitch - ROW_GAP;
+  const rowsArea = lanes.length * rowPitch - ROW_GAP;
   const contentH = Math.max(rowsArea, TARGET_H + LABEL_H);
   const rowsTop = (contentH - rowsArea) / 2;
-  const widest = Math.max(1, ...rows.map((r) => r.cards.length));
-  const rowsRight = widest * (CARD_W + COL_GAP) - COL_GAP;
+  const lastColumn = Math.max(0, ...columns.values());
+  const rowsRight = (lastColumn + 1) * (CARD_W + COL_GAP) - COL_GAP;
   const busX = rowsRight + BUS_GAP;
   const targetX = busX + TARGET_GAP;
-  // Aim the target's middle at the middle of the cards, so an odd number of rows runs straight in.
-  const middle = rowsTop + ((rows.length - 1) / 2) * rowPitch + LABEL_H + CARD_H / 2;
+  const middle = rowsTop + ((lanes.length - 1) / 2) * rowPitch + LABEL_H + CARD_H / 2;
   const targetCenterY = Math.max(TARGET_H / 2, Math.min(contentH - TARGET_H / 2, middle));
 
   const cards: SchemaCard[] = [];
   const labels: SchemaLayout['labels'] = [];
-  const links: SchemaLayout['links'] = [];
-  rows.forEach((row, ri) => {
+  lanes.forEach((lane, ri) => {
     const top = rowsTop + ri * rowPitch;
     const y = top + LABEL_H;
-    labels.push({ x: 0, y: top, text: row.first ? row.lane : `${row.lane} (forts.)` });
-    row.cards.forEach((p, ci) => {
-      const x = ci * (CARD_W + COL_GAP);
-      cards.push({ prereq: p, x, y, number: numberOf.get(p), done: doneOf(p) });
-      const prev = row.cards[ci - 1];
-      if (prev) links.push({ d: `M${x - COL_GAP} ${y + CARD_H / 2}H${x}`, tone: toneBetween(prev, p) });
-    });
-    if (row.last) {
-      const lastCard = row.cards[row.cards.length - 1];
-      const x1 = (row.cards.length - 1) * (CARD_W + COL_GAP) + CARD_W;
-      links.push({ d: intoBus(x1, y + CARD_H / 2, busX, targetX, targetCenterY), tone: doneOf(lastCard) ? 'seen' : lastCard.tier === 'nice' ? 'nice' : 'must' });
+    const firstCol = Math.min(...lane.cards.map((p) => columns.get(key(p)) as number));
+    labels.push({ x: firstCol * (CARD_W + COL_GAP), y: top, text: lane.name });
+    for (const p of lane.cards) {
+      const x = (columns.get(key(p)) as number) * (CARD_W + COL_GAP);
+      cards.push({ prereq: p, x, y, number: numbers.get(key(p)) as number, optional: p.tier === 'nice', done: doneOf(p) });
     }
   });
+
+  const links: SchemaLayout['links'] = [];
+  const at = new Map(cards.map((c) => [key(c.prereq), c]));
+  for (const c of cards) {
+    for (const dk of c.prereq.neededBy ?? []) {
+      const d = at.get(dk);
+      if (d) links.push({ d: depPath(c, d), tone: toneOf(c.prereq), kind: 'dep', from: key(c.prereq), to: key(d.prereq) });
+    }
+    if (c.prereq.direct) {
+      links.push({
+        d: intoBus(c.x + CARD_W, c.y + CARD_H / 2, busX, targetX, targetCenterY), tone: toneOf(c.prereq),
+        kind: 'chain', from: key(c.prereq), to: TARGET_KEY,
+      });
+    }
+  }
 
   return {
     width: targetX + TARGET_W,
@@ -145,7 +202,7 @@ export function layoutSchema(entry: WatchFirstEntry, stateOf: (p: WatchFirstPrer
     cards,
     target: { x: targetX, y: targetCenterY - TARGET_H / 2 },
     labels,
-    // Optional lines go first so a required line is drawn on top where they share the vertical stretch.
+    // Optional lines go first so a required line is drawn on top where they share a stretch.
     links: [...links.filter((l) => l.tone === 'nice'), ...links.filter((l) => l.tone !== 'nice')],
   };
 }

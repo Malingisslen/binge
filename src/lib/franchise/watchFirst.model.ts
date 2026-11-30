@@ -25,6 +25,10 @@ export interface WatchFirstPrereq extends WatchFirstRef {
   via?: string[];
   /** The strand the title belongs to: one row in the schema. */
   lane: string;
+  /** Keys of the other listed titles that need this one: the lines between cards. */
+  neededBy?: string[];
+  /** The target itself needs this title, so a line runs from it to the target. */
+  direct?: boolean;
 }
 
 export interface WatchFirstEntry {

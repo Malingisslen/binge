@@ -37,6 +37,7 @@ const byKey = new Map(NODES.map((n) => [key(n.ref), n]));
 
 function prereqRow(
   node: Node, tier: WatchFirstTier, reason: string, note?: string, via?: string[], narrow?: boolean,
+  links?: { neededBy: string[]; direct: boolean },
 ): WatchFirstPrereq {
   return {
     ...node.ref, tier, label: node.label, year: node.year, lane: node.lane, reason,
@@ -44,6 +45,8 @@ function prereqRow(
     ...(note ? { note } : {}),
     ...(narrow ? { narrow } : {}),
     ...(via && via.length > 0 ? { via } : {}),
+    ...(links && links.neededBy.length > 0 ? { neededBy: links.neededBy } : {}),
+    ...(links?.direct ? { direct: true } : {}),
   };
 }
 
@@ -78,6 +81,7 @@ export function buildEntry(
     /** Level its own prerequisites inherit: only whole-title arrivals, as a narrow one stops here. */
     expand?: WatchFirstTier;
     parents: Set<string>;
+    parentKeys: Set<string>;
     direct: boolean;
   }
   const reached = new Map<string, Reached>();
@@ -95,12 +99,12 @@ export function buildEntry(
       const expandHere = need.narrow ? undefined : tier;
       if (!known) {
         reached.set(need.to, {
-          need, tier, expand: expandHere, parents: new Set(parent ? [parent] : []), direct: parent == null,
+          need, tier, expand: expandHere, parents: new Set(parent ? [parent] : []), parentKeys: new Set(parent ? [from] : []), direct: parent == null,
         });
         work.push(need.to);
         continue;
       }
-      if (parent) known.parents.add(parent);
+      if (parent) { known.parents.add(parent); known.parentKeys.add(from); }
       else known.direct = true;
       let changed = false;
       if (STRENGTH[tier] > STRENGTH[known.tier]) { known.tier = tier; known.need = need; changed = true; }
@@ -118,7 +122,8 @@ export function buildEntry(
 
   // "Krävs för X" is only said about a title the target does not need directly.
   const rows = [...reached.entries()].map(([to, r]) =>
-    prereqRow(nodes.get(to) as Node, r.tier, r.need.reason, r.need.note, r.direct ? [] : [...r.parents], r.need.narrow));
+    prereqRow(nodes.get(to) as Node, r.tier, r.need.reason, r.need.note, r.direct ? [] : [...r.parents], r.need.narrow,
+      { neededBy: [...r.parentKeys], direct: r.direct }));
   const musts = rows.filter((p) => p.tier === 'must').sort(byDate);
   const nices = rows.filter((p) => p.tier === 'nice').sort(byDate);
 
