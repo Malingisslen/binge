@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { WATCH_FIRST, releaseDateOf, watchFirstFor, type PrereqState, type WatchFirstPrereq } from './watchFirst';
-import { OTHER_OPTIONAL_LANE, layoutSchema, groupLanes, MAX_PER_ROW, CARD_W, CARD_H } from './schemaLayout';
+import { OTHER_OPTIONAL_LANE, layoutSchema, groupLanes, pathOf, TARGET_KEY, CARD_W, CARD_H } from './schemaLayout';
 
+const keyOf = (p: { mediaType: string; id: number; season?: number }) => `${p.mediaType}:${p.id}:${p.season ?? ''}`;
 const unseen = (): PrereqState => 'unseen';
 
 describe('groupLanes', () => {
@@ -56,15 +57,80 @@ describe('groupLanes folding', () => {
 });
 
 describe('layoutSchema', () => {
-  it('draws one card per title and numbers only the required ones, in list order', () => {
+  it('draws one card per title and numbers all of them 1..n in release order, optional ones dashed', () => {
     const entry = watchFirstFor('movie', 299534)!;
     const layout = layoutSchema(entry, unseen);
     expect(layout.cards).toHaveLength(entry.prereqs.length);
-    const musts = entry.prereqs.filter((p) => p.tier === 'must');
-    for (const c of layout.cards) {
-      expect(c.number).toBe(c.prereq.tier === 'must' ? entry.prereqs.indexOf(c.prereq) + 1 : undefined);
+    const byNumber = [...layout.cards].sort((a, b) => a.number - b.number);
+    expect(byNumber.map((c) => c.number)).toEqual(entry.prereqs.map((_, i) => i + 1));
+    const dates = byNumber.map((c) => releaseDateOf(c.prereq));
+    expect(dates).toEqual([...dates].sort());
+    for (const c of layout.cards) expect(c.optional).toBe(c.prereq.tier === 'nice');
+    expect(layout.cards.some((c) => c.optional)).toBe(true);
+  });
+
+  it('draws a line between cards of different strands for every need, ending on two real cards', () => {
+    const entry = watchFirstFor('movie', 453395)!;
+    const layout = layoutSchema(entry, unseen);
+    const keys = new Set(layout.cards.map((c) => `${c.prereq.mediaType}:${c.prereq.id}:${c.prereq.season ?? ''}`));
+    const deps = layout.links.filter((l) => l.kind === 'dep');
+    expect(deps.length).toBeGreaterThan(0);
+    for (const l of deps) {
+      expect(keys.has(l.from)).toBe(true);
+      expect(keys.has(l.to)).toBe(true);
+      expect(l.d.startsWith('M')).toBe(true);
     }
-    expect(layout.cards.filter((c) => c.number != null)).toHaveLength(musts.length);
+  });
+
+  it('one dependency line per need between listed titles, with the tone of its source', () => {
+    const entry = watchFirstFor('movie', 453395)!;
+    const expected = entry.prereqs.reduce((n, p) => n + (p.neededBy?.length ?? 0), 0);
+    expect(expected).toBeGreaterThan(5);
+    const seenIronMan = (p: WatchFirstPrereq): PrereqState => (p.label === 'Iron Man' ? 'seen' : 'unseen');
+    const deps = layoutSchema(entry, seenIronMan).links.filter((l) => l.kind === 'dep');
+    expect(deps).toHaveLength(expected);
+    const ironMan = entry.prereqs.find((p) => p.label === 'Iron Man')!;
+    expect(deps.filter((l) => l.from === keyOf(ironMan)).every((l) => l.tone === 'seen')).toBe(true);
+    const nice = entry.prereqs.find((p) => p.tier === 'nice' && p.label !== 'Iron Man' && (p.neededBy?.length ?? 0) > 0)!;
+    expect(deps.filter((l) => l.from === keyOf(nice)).every((l) => l.tone === 'nice')).toBe(true);
+  });
+
+  it('the way through a card follows every chain of titles that need each other, all the way to the target', () => {
+    const entry = watchFirstFor('movie', 453395)!;
+    for (const p of entry.prereqs) {
+      const path = pathOf(entry, keyOf(p));
+      const seen = new Set<string>();
+      const todo = [keyOf(p)];
+      while (todo.length > 0) {
+        const q = entry.prereqs.find((r) => keyOf(r) === todo.pop());
+        for (const d of q?.neededBy ?? []) if (!seen.has(d)) { seen.add(d); todo.push(d); }
+      }
+      for (const k of seen) expect(path.has(k)).toBe(true);
+    }
+    const endgame = entry.prereqs.find((p) => p.label === 'Avengers: Endgame')!;
+    const wanda = entry.prereqs.find((p) => p.label === 'WandaVision')!;
+    expect(endgame.neededBy).toContain(keyOf(wanda));
+    expect(pathOf(entry, keyOf(endgame)).has(keyOf(wanda))).toBe(true);
+  });
+
+  it('ends every line into the target at the target card', () => {
+    const layout = layoutSchema(watchFirstFor('movie', 453395)!, unseen);
+    const into = layout.links.filter((l) => l.to === TARGET_KEY);
+    expect(into.length).toBeGreaterThan(0);
+    for (const l of into) expect(l.d.endsWith(`H${layout.target.x}`)).toBe(true);
+  });
+
+  it('the way from a card holds what it needs, what needs it, and the target', () => {
+    const entry = watchFirstFor('movie', 299534)!;
+    const iw = entry.prereqs.find((p) => p.label === 'Avengers: Infinity War')!;
+    const path = pathOf(entry, keyOf(iw));
+    expect(path.has(TARGET_KEY)).toBe(true);
+    expect(path.has(keyOf(iw))).toBe(true);
+    for (const n of iw.neededBy ?? []) expect(path.has(n)).toBe(true);
+    const needsIt = entry.prereqs.filter((p) => p.neededBy?.includes(keyOf(iw)));
+    for (const p of needsIt) expect(path.has(keyOf(p))).toBe(true);
+    const outside = entry.prereqs.filter((p) => !path.has(keyOf(p)));
+    for (const p of outside) expect(p.neededBy?.includes(keyOf(iw))).not.toBe(true);
   });
 
   it('never puts two cards on top of each other or past the width', () => {
@@ -83,18 +149,25 @@ describe('layoutSchema', () => {
     }
   });
 
-  it('wraps a long strand instead of growing wider than the row limit', () => {
-    const layout = layoutSchema(watchFirstFor('movie', 299534)!, unseen);
-    const perRow = new Map<number, number>();
-    for (const c of layout.cards) perRow.set(c.y, (perRow.get(c.y) ?? 0) + 1);
-    expect(Math.max(...perRow.values())).toBeLessThanOrEqual(MAX_PER_ROW);
+  it('runs a line into the target from every title the target needs directly, and from no other', () => {
+    for (const e of [watchFirstFor('tv', 114461, 1)!, watchFirstFor('movie', 453395)!]) {
+      const layout = layoutSchema(e, unseen);
+      const intoTarget = layout.links.filter((l) => l.to === TARGET_KEY).map((l) => l.from).sort();
+      expect(intoTarget).toEqual(e.prereqs.filter((p) => p.direct).map(keyOf).sort());
+      expect(intoTarget.length).toBeGreaterThan(0);
+    }
   });
 
-  it('runs every strand into the target: one line per strand end, plus links between neighbours', () => {
-    const entry = watchFirstFor('tv', 114461, 1)!;
-    const layout = layoutSchema(entry, unseen);
-    expect(layout.links).toHaveLength(5);
-    expect(layout.links.filter((l) => l.d.endsWith(`H${layout.target.x}`))).toHaveLength(2);
+  it('puts a title further right than every title it needs, and none in the same column and strand', () => {
+    for (const e of WATCH_FIRST) {
+      const layout = layoutSchema(e, unseen);
+      const at = new Map(layout.cards.map((c) => [keyOf(c.prereq), c]));
+      for (const c of layout.cards) {
+        for (const d of c.prereq.neededBy ?? []) expect(at.get(d)!.x).toBeGreaterThan(c.x);
+      }
+      const spots = layout.cards.map((c) => `${c.x}:${c.y}`);
+      expect(new Set(spots).size).toBe(spots.length);
+    }
   });
 
   it('marks a link seen when the title it leaves is done, and optional when it enters an optional title', () => {
@@ -110,17 +183,5 @@ describe('layoutSchema', () => {
     const started = (p: WatchFirstPrereq): PrereqState => (p.label.startsWith('The Mandalorian') ? 'started' : 'unseen');
     const layout = layoutSchema(entry, started);
     expect(layout.cards.find((c) => c.prereq.label.startsWith('The Mandalorian'))!.done).toBe(true);
-  });
-
-  it('with an odd number of rows the middle row runs straight into the target', () => {
-    let checked = 0;
-    for (const e of WATCH_FIRST) {
-      const layout = layoutSchema(e, unseen);
-      if (new Set(layout.cards.map((c) => c.y)).size % 2 === 0) continue;
-      const intoTarget = layout.links.filter((l) => l.d.endsWith(`H${layout.target.x}`));
-      expect(intoTarget.filter((l) => !/[aV]/.test(l.d))).toHaveLength(1);
-      checked++;
-    }
-    expect(checked).toBeGreaterThan(0);
   });
 });
