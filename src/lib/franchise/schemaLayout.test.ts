@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { WATCH_FIRST, watchFirstFor, type PrereqState, type WatchFirstPrereq } from './watchFirst';
+import { WATCH_FIRST, releaseDateOf, watchFirstFor, type PrereqState, type WatchFirstPrereq } from './watchFirst';
 import { OTHER_OPTIONAL_LANE, layoutSchema, groupLanes, MAX_PER_ROW, CARD_W, CARD_H } from './schemaLayout';
 
 const unseen = (): PrereqState => 'unseen';
@@ -22,20 +22,36 @@ describe('groupLanes', () => {
 });
 
 describe('strand order', () => {
-  it('reads each strand in release order, optional and required titles mixed', () => {
-    const cap = groupLanes(watchFirstFor('movie', 299534)!).find((l) => l.name === 'Captain America')!;
-    expect(cap.cards.map((c) => c.year)).toEqual([2011, 2014, 2016]);
+  it('reads every strand in release order, optional and required titles mixed', () => {
+    let mixed = 0;
+    for (const e of WATCH_FIRST) {
+      for (const lane of groupLanes(e)) {
+        const dates = lane.cards.map((c) => releaseDateOf(c));
+        expect([...dates].sort()).toEqual(dates);
+        if (new Set(lane.cards.map((c) => c.tier)).size > 1) mixed++;
+      }
+    }
+    // Without a strand that mixes both levels the check above proves nothing.
+    expect(mixed).toBeGreaterThan(0);
   });
 });
 
 describe('groupLanes folding', () => {
-  it('collects lone optional titles into one strand, and leaves strands with required titles alone', () => {
-    const lanes = groupLanes(watchFirstFor('movie', 453395)!);
-    const shared = lanes.find((l) => l.name === OTHER_OPTIONAL_LANE)!;
-    expect(shared.cards.map((c) => c.label)).toContain('Iron Man');
-    expect(shared.cards.every((c) => c.tier === 'nice')).toBe(true);
-    expect(lanes.find((l) => l.name === 'Doctor Strange')!.cards.map((c) => c.tier)).toEqual(['must']);
-    expect(lanes).toHaveLength(new Set(lanes.map((l) => l.name)).size);
+  it('collects lone optional titles into one strand and never leaves two of them alone', () => {
+    let folded = 0;
+    for (const e of WATCH_FIRST) {
+      const lanes = groupLanes(e);
+      const loneOptional = lanes.filter((l) => l.name !== OTHER_OPTIONAL_LANE && l.cards.length === 1 && l.cards[0].tier === 'nice');
+      expect(loneOptional.length).toBeLessThan(2);
+      const shared = lanes.find((l) => l.name === OTHER_OPTIONAL_LANE);
+      if (shared) {
+        folded++;
+        expect(shared.cards.every((c) => c.tier === 'nice')).toBe(true);
+      }
+      expect(lanes).toHaveLength(new Set(lanes.map((l) => l.name)).size);
+      expect(lanes.flatMap((l) => l.cards)).toHaveLength(e.prereqs.length);
+    }
+    expect(folded).toBeGreaterThan(0);
   });
 });
 

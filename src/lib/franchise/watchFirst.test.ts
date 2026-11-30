@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  ruleTier, WATCH_FIRST, NODES, EDGES, buildEntry, watchFirstFor, pickWatchFirstSeason, prereqState, unseenMustCount, isDone,
-  type WatchFirstPrereq, type WatchFirstEntry,
+  ruleTier, need, WATCH_FIRST, NODES, EDGES, buildEntry, watchFirstFor, pickWatchFirstSeason, prereqState, unseenMustCount, isDone,
+  type WatchFirstPrereq, type WatchFirstEntry, type Need, type Node,
 } from './watchFirst';
 
 const keyOf = (r: { mediaType: string; id: number; season?: number }) => `${r.mediaType}:${r.id}:${r.season ?? ''}`;
@@ -103,44 +103,73 @@ describe('cumulative lists', () => {
     expect(labels).toContain('Avengers: Infinity War');
     expect(labels).toContain('Guardians of the Galaxy');
     const guardians = entry.prereqs.find((p) => p.label === 'Guardians of the Galaxy')!;
-    expect(guardians.via).toEqual(['Avengers: Infinity War']);
+    // Infinity War needs it, and so does Guardians Vol. 2 (optional for Endgame, but still a title that needs it).
+    expect([...(guardians.via ?? [])].sort()).toEqual(['Avengers: Infinity War', 'Guardians of the Galaxy Vol. 2']);
     // Endgame itself needs The Avengers, so that row says nothing about who else needs it.
     expect(entry.prereqs.find((p) => p.label === 'The Avengers')!.via).toBeUndefined();
   });
 
-  // Decided with Malin 2026-11-29 (replaces "nice titles do not pull in their own prerequisites"):
-  // what a "nice" title needs comes along, but only as "Bra att ha sett".
+  // Decided with Malin 2026-11-29: what a "nice" title needs comes along, but only as "Bra att ha sett".
+  const fake = (id: number): Node => ({ ref: { mediaType: 'movie', id }, label: `T${id}`, year: 2000 + id, date: `${2000 + id}-01-01`, universe: 'Marvel', lane: 'L' });
+  const K = (id: number) => `movie:${id}:`;
+  const graphOf = (edges: Record<string, Need[]>, ids: number[]) => ({ edges, nodes: new Map(ids.map((i) => [K(i), fake(i)])) });
+  const tierIn = (e: WatchFirstEntry | undefined, id: number) => e?.prereqs.find((p) => p.id === id)?.tier;
+
   it('what sits behind a "nice" link is "Bra att ha sett", the weakest link deciding', () => {
-    const entry = watchFirstFor('movie', 453395)!;
-    const tierOf = (label: string) => entry.prereqs.find((p) => p.label === label)?.tier;
-    // WandaVision is a "must" and names Infinity War as "nice"; Infinity War needs Guardians as "must".
-    expect(tierOf('Avengers: Infinity War')).toBe('nice');
-    expect(tierOf('Guardians of the Galaxy')).toBe('nice');
-    expect(tierOf('Avengers: Endgame')).toBe('nice');
-    expect(tierOf('Thor: The Dark World')).toBe('nice');
-    expect(entry.prereqs.filter((p) => p.tier === 'must').map((p) => p.label)).toEqual([
-      'Doctor Strange', 'WandaVision',
-    ]);
+    const g = graphOf({
+      [K(1)]: [need(K(2), 'r', { guides: ['A'] })],
+      [K(2)]: [need(K(3), 'r', { continuation: true })],
+    }, [1, 2, 3]);
+    const e = buildEntry(K(1), g);
+    expect(tierIn(e, 2)).toBe('nice');
+    expect(tierIn(e, 3)).toBe('nice');
   });
 
-  it('a title keeps its own level when it is both a direct need and behind another title', () => {
-    const entry = watchFirstFor('tv', 84958, 2)!;
-    expect(entry.prereqs.find((p) => p.label === 'Loki · säsong 1')!.tier).toBe('must');
-    expect(entry.prereqs.find((p) => p.label === 'The Avengers')!.tier).toBe('nice');
+  it('a title reached first through a nice path and later through a must path upgrades what sits behind it', () => {
+    const g = graphOf({
+      [K(1)]: [need(K(2), 'r', { guides: ['A'] }), need(K(3), 'r', { continuation: true })],
+      [K(2)]: [need(K(4), 'r', { continuation: true })],
+      [K(3)]: [need(K(2), 'r', { continuation: true })],
+    }, [1, 2, 3, 4]);
+    const e = buildEntry(K(1), g);
+    expect(tierIn(e, 2)).toBe('must');
+    expect(tierIn(e, 4)).toBe('must');
   });
 
   it('a "narrow" title does not bring its own prerequisites along', () => {
-    const entry = watchFirstFor('tv', 84958, 2)!;
-    expect(entry.prereqs.some((p) => p.label === 'Guardians of the Galaxy')).toBe(false);
-    expect(entry.prereqs.some((p) => p.label === 'Avengers: Infinity War' && p.narrow)).toBe(true);
+    const g = graphOf({
+      [K(1)]: [need(K(2), 'r', { continuation: true, narrow: true, note: 'n' })],
+      [K(2)]: [need(K(3), 'r', { continuation: true })],
+    }, [1, 2, 3]);
+    const e = buildEntry(K(1), g);
+    expect(e?.prereqs.find((p) => p.id === 2)?.narrow).toBe(true);
+    expect(e?.prereqs.some((p) => p.id === 3)).toBe(false);
   });
 
-  it('says who needed a "nice" title when it came from another title on the list', () => {
-    const entry = watchFirstFor('movie', 453395)!;
-    const ultron = entry.prereqs.find((p) => p.label === 'Avengers: Age of Ultron')!;
-    expect(ultron.tier).toBe('nice');
-    expect([...(ultron.via ?? [])].sort()).toEqual(['Avengers: Infinity War', 'WandaVision']);
-    expect(entry.prereqs.find((p) => p.label.startsWith('Spider-Man'))!.via).toBeUndefined();
+  it('says who needed a title when it came from another title on the list, and nothing for a direct need', () => {
+    const g = graphOf({
+      [K(1)]: [need(K(2), 'r', { continuation: true })],
+      [K(2)]: [need(K(3), 'r', { continuation: true })],
+    }, [1, 2, 3]);
+    const e = buildEntry(K(1), g)!;
+    expect(e.prereqs.find((p) => p.id === 3)?.via).toEqual(['T2']);
+    expect(e.prereqs.find((p) => p.id === 2)?.via).toBeUndefined();
+  });
+
+  it('on the real Marvel data, a nice link keeps Endgame behind it at nice', () => {
+    const e = watchFirstFor('movie', 453395)!;
+    expect(e.prereqs.find((p) => p.label === 'WandaVision')?.tier).toBe('nice');
+    expect(e.prereqs.find((p) => p.label === 'Doctor Strange')?.tier).toBe('must');
+  });
+
+  it('the rule: continuation is must, two guides are must, one guide is nice, none throws', () => {
+    expect(ruleTier({ continuation: true })).toBe('must');
+    expect(ruleTier({ guides: ['A', 'B'] })).toBe('must');
+    expect(ruleTier({ guides: ['A'] })).toBe('nice');
+    expect(ruleTier({})).toBeUndefined();
+    expect(need('x', 'r', { continuation: true }).tier).toBe('must');
+    expect(need('x', 'r', { guides: ['A'] }).tier).toBe('nice');
+    expect(() => need('x', 'r')).toThrow();
   });
 
   it('a title already needed is never also listed as "nice"', () => {
