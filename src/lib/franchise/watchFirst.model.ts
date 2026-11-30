@@ -1,0 +1,104 @@
+// Types and small builders shared by the "Se först" data files and the engine in watchFirst.ts.
+
+export type WatchFirstTier = 'must' | 'nice';
+
+export interface WatchFirstRef {
+  mediaType: 'movie' | 'tv';
+  id: number;
+  /** Series only. Omitted = the series as a whole. */
+  season?: number;
+}
+
+export interface WatchFirstPrereq extends WatchFirstRef {
+  tier: WatchFirstTier;
+  label: string;
+  year: number;
+  /** One short, spoiler-free Swedish sentence. */
+  reason: string;
+  /** Required when `season` is set: decides when a season counts as seen. */
+  seasonEpisodes?: number;
+  /** Which episodes are enough, when the whole series is not needed. */
+  note?: string;
+  /** Only part of this title is needed, so any progress in it counts as done. */
+  narrow?: boolean;
+  /** Other titles on this list that also need this one. */
+  via?: string[];
+  /** The strand the title belongs to: one row in the schema. */
+  lane: string;
+}
+
+export interface WatchFirstEntry {
+  target: WatchFirstRef;
+  /** What the target is called on the schema's last card. */
+  targetLabel: string;
+  targetYear: number;
+  universe: string;
+  prereqs: WatchFirstPrereq[];
+}
+
+export interface Node {
+  ref: WatchFirstRef;
+  label: string;
+  year: number;
+  /** Release date, the order a list is shown in. */
+  date: string;
+  seasonEpisodes?: number;
+  universe: 'Marvel' | 'Star Wars';
+  /** The strand it belongs to: one row in the schema. */
+  lane: string;
+}
+
+export interface Need {
+  to: string;
+  tier: WatchFirstTier;
+  reason: string;
+  note?: string;
+  /** Only the part named in `note` is needed: the closure stops here and progress in it counts. */
+  narrow?: boolean;
+  /** The title picks up directly where the needed one ends. */
+  continuation?: boolean;
+  /** Fixed guides that name this need. */
+  guides?: string[];
+}
+
+export const key = (r: WatchFirstRef): string => `${r.mediaType}:${r.id}:${r.season ?? ''}`;
+export const k = (mediaType: 'movie' | 'tv', id: number, s?: number): string => key({ mediaType, id, season: s });
+
+export const movie = (id: number, label: string, year: number, date: string, universe: Node['universe'], lane: string): Node => ({
+  ref: { mediaType: 'movie', id }, label, year, date, universe, lane,
+});
+export const season = (
+  id: number, s: number, label: string, year: number, date: string, universe: Node['universe'], lane: string,
+  seasonEpisodes?: number,
+): Node => ({ ref: { mediaType: 'tv', id, season: s }, label, year, date, universe, lane, seasonEpisodes });
+export const show = (id: number, label: string, year: number, date: string, universe: Node['universe'], lane: string): Node => ({
+  ref: { mediaType: 'tv', id }, label, year, date, universe, lane,
+});
+
+/** The level the rule gives an edge that names its sources. Undefined while none are named. */
+export function ruleTier(need: Pick<Need, 'continuation' | 'guides'>): WatchFirstTier | undefined {
+  if (need.continuation) return 'must';
+  if (!need.guides) return undefined;
+  return need.guides.length >= 2 ? 'must' : 'nice';
+}
+
+/**
+ * An edge whose level comes from the rule: a direct continuation, or two fixed guides that
+ * name the title as needed, is "Bör ses"; one guide is "Bra att ha sett". `guides` lists the
+ * guides that call it needed, so an edge with neither a guide nor a continuation is refused.
+ */
+export function need(
+  to: string,
+  reason: string,
+  opts: { guides?: string[]; continuation?: true; note?: string; narrow?: true } = {},
+): Need {
+  const guides = opts.guides ?? [];
+  if (!opts.continuation && guides.length === 0) throw new Error(`Edge to ${to} names no guide and is no continuation`);
+  const tier = ruleTier({ continuation: opts.continuation, guides }) as WatchFirstTier;
+  return {
+    to, tier, reason, guides,
+    ...(opts.continuation ? { continuation: true } : {}),
+    ...(opts.note ? { note: opts.note } : {}),
+    ...(opts.narrow ? { narrow: true } : {}),
+  };
+}

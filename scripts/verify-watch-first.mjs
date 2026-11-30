@@ -1,11 +1,13 @@
-// Hand-run check for src/lib/franchise/watchFirst.ts: fetches every title from TMDB and
+// Hand-run check for src/lib/franchise/watchFirst.marvel.ts and watchFirst.starwars.ts: fetches every title from TMDB and
 // prints name, date and season episode count next to what the data claims.
 // Usage: NEXT_PUBLIC_TMDB_API_KEY=... node scripts/verify-watch-first.mjs
 import { readFileSync } from 'node:fs';
 
 const key = process.env.NEXT_PUBLIC_TMDB_API_KEY;
 if (!key) throw new Error('NEXT_PUBLIC_TMDB_API_KEY is not set');
-const src = readFileSync(new URL('../src/lib/franchise/watchFirst.ts', import.meta.url), 'utf8');
+const src = ['watchFirst.marvel.ts', 'watchFirst.starwars.ts']
+  .map((f) => readFileSync(new URL(`../src/lib/franchise/${f}`, import.meta.url), 'utf8'))
+  .join('\n');
 const rows = [];
 for (const m of src.matchAll(/^\s+movie\((\d+), '([^']+)', (\d+), '([\d-]+)'/gm)) {
   rows.push({ type: 'movie', id: m[1], label: m[2], year: m[3], date: m[4] });
