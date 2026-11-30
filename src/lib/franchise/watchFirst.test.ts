@@ -169,7 +169,9 @@ describe('cumulative lists', () => {
     expect(ruleTier({ optionalGuides: ['A'] })).toBe('nice');
     expect(ruleTier({ optionalGuides: ['A', 'B'] })).toBe('nice');
     expect(ruleTier({ guides: ['A'], optionalGuides: ['B'] })).toBe('nice');
+    expect(ruleTier({ mentionedGuides: ['A'] })).toBe('nice');
     expect(ruleTier({})).toBeUndefined();
+    expect(need('x', 'r', { mentioned: ['A'] }).tier).toBe('nice');
     expect(need('x', 'r', { optional: ['A'] }).tier).toBe('nice');
     expect(need('x', 'r', { continuation: true }).tier).toBe('must');
     expect(need('x', 'r', { guides: ['A'] }).tier).toBe('nice');

@@ -5,9 +5,9 @@
 // Run `node scripts/verify-watch-first.mjs` after editing: ids, dates and episode counts are
 // checked against TMDB there.
 //
-// What If...? and Ms. Marvel have no list: the guides read name nothing a title needs.
-// "Valfritt" recommendations come last, in OPTIONAL: a guide that only mentions a title, or
-// says it can be skipped, is left out.
+// What If...? has no list: the guides read name nothing a title needs.
+// "Valfritt" recommendations come in OPTIONAL and mere mentions in MENTIONED: both are "Bra att
+// ha sett". A guide that says a title can be skipped is left out.
 import { k, movie, need, season, show, type Need, type Node } from './watchFirst.model';
 
 export const MARVEL_NODES: Node[] = [
@@ -342,7 +342,10 @@ const OPTIONAL: Record<string, Need[]> = {
     need(FALCON_WINTER, 'Bakgrund.', { optional: [WRAP, TOMS] }),
     need(BLACK_WIDOW, 'Bakgrund.', { optional: [WRAP, TOMS] }),
   ],
-  [QUANTUMANIA]: [need(INFINITY_WAR, 'Bakgrund.', { optional: ['Den of Geek'] }), need(CIVIL_WAR, 'Bakgrund.', { optional: ['Den of Geek'] })],
+  [QUANTUMANIA]: [
+    need(INFINITY_WAR, 'Bakgrund.', { optional: ['Den of Geek'] }), need(CIVIL_WAR, 'Bakgrund.', { optional: ['Den of Geek'] }),
+    need(k('movie', 453395), 'Bonus inför filmen.', { optional: [WRAP] }),
+  ],
   [MARVELS]: [
     need(SECRET_INVASION, 'Bakgrund.', { optional: [TECHRADAR] }),
     need(ENDGAME, 'Bakgrund.', { optional: [TOMS, TECHRADAR] }),
@@ -402,6 +405,64 @@ const OPTIONAL: Record<string, Need[]> = {
 };
 
 for (const [target, extra] of Object.entries(OPTIONAL)) {
+  const list = (MARVEL_EDGES[target] ??= []);
+  for (const e of extra) if (!list.some((x) => x.to === e.to)) list.push(e);
+}
+
+/** Background that guides only name, without a level: "Bra att ha sett" (decided with Malin 2026-11-30). */
+const m = (to: string, guides: string[], extra: { note?: string; narrow?: true } = {}): Need =>
+  need(to, 'Nämns av guiderna som bakgrund.', { mentioned: guides, ...extra });
+const FALCON_GUIDES = [TOMS, 'The Ringer'];
+const HAWKEYE_GUIDES = ['Screen Rant', 'Pocket-lint'];
+const SHE_HULK_GUIDES = ['Android Authority', 'The Week'];
+
+const MENTIONED: Record<string, Need[]> = {
+  [THOR]: [m(IRON_MAN, ['CinemaBlend']), m(IRON_MAN_2, ['CinemaBlend']), m(HULK, ['CinemaBlend'])],
+  [AVENGERS]: [
+    m(IRON_MAN, ['Philadelphia Magazine']), m(IRON_MAN_2, ['Philadelphia Magazine']), m(HULK, ['Philadelphia Magazine']),
+    m(THOR, ['Philadelphia Magazine']), m(FIRST_AVENGER, ['Philadelphia Magazine']),
+  ],
+  [IRON_MAN_3]: [m(IRON_MAN_2, ['CinemaBlend']), m(IRON_MAN, ['CinemaBlend']), m(AVENGERS, ['CinemaBlend'])],
+  [WINTER_SOLDIER]: [m(AVENGERS, ['HuffPost'])],
+  [ULTRON]: [m(FIRST_AVENGER, [WRAP, 'Dallas Morning News']), m(IRON_MAN_3, [WRAP]), m(DARK_WORLD, [WRAP, 'Dallas Morning News'])],
+  [RAGNAROK]: [
+    m(THOR, ['Gizmodo', 'CinemaBlend', BUSTLE, 'GameSpot']), m(AVENGERS, ['Gizmodo', 'CinemaBlend', BUSTLE, 'GameSpot']),
+    m(ULTRON, ['Gizmodo', 'CinemaBlend', BUSTLE, 'GameSpot']), m(DARK_WORLD, ['Gizmodo', 'CinemaBlend', BUSTLE, 'GameSpot']),
+  ],
+  [ANT_MAN_WASP]: [m(WINTER_SOLDIER, [COMICBOOK])],
+  [FALCON_WINTER]: [
+    m(FIRST_AVENGER, FALCON_GUIDES), m(WINTER_SOLDIER, FALCON_GUIDES), m(ULTRON, FALCON_GUIDES), m(ANT_MAN, FALCON_GUIDES),
+    m(CIVIL_WAR, FALCON_GUIDES), m(BLACK_PANTHER, FALCON_GUIDES), m(INFINITY_WAR, FALCON_GUIDES), m(ENDGAME, FALCON_GUIDES),
+  ],
+  [LOKI_S1]: [
+    m(THOR, [BUSTLE, 'Pocket-lint']),
+    m(INFINITY_WAR, [BUSTLE, 'Pocket-lint'], { note: 'De första 15 minuterna räcker.', narrow: true }),
+  ],
+  [HAWKEYE]: [
+    m(THOR, HAWKEYE_GUIDES), m(AVENGERS, HAWKEYE_GUIDES), m(ULTRON, HAWKEYE_GUIDES), m(WINTER_SOLDIER, HAWKEYE_GUIDES),
+    m(CIVIL_WAR, HAWKEYE_GUIDES), m(ENDGAME, HAWKEYE_GUIDES),
+  ],
+  [MS_MARVEL]: [
+    m(ENDGAME, ['Time', 'The Popverse']), m(WANDAVISION, ['Time']), m(CAPTAIN_MARVEL, ['Time', 'The Popverse']), m(SHANG_CHI, ['The Popverse']),
+  ],
+  [SHE_HULK]: [
+    m(HULK, SHE_HULK_GUIDES), m(RAGNAROK, SHE_HULK_GUIDES), m(DAREDEVIL, SHE_HULK_GUIDES), m(INFINITY_WAR, SHE_HULK_GUIDES),
+    m(ENDGAME, SHE_HULK_GUIDES), m(SHANG_CHI, SHE_HULK_GUIDES),
+    m(STRANGE, ['The Week']), m(NO_WAY_HOME, ['The Week']), m(HAWKEYE, ['The Week']),
+  ],
+  [SECRET_INVASION]: [m(WINTER_SOLDIER, [TOMS]), m(ENDGAME, [TOMS]), m(FAR_FROM_HOME, [TOMS, WRAP])],
+  [ECHO]: [m(ENDGAME, ['Time']), m(k('movie', 524434), ['Time']), m(NO_WAY_HOME, ['Inverse']), m(SHE_HULK, ['Inverse'])],
+  [k('tv', 138501, 1)]: [m(ULTRON, [GAMES]), m(INFINITY_WAR, [GAMES]), m(ENDGAME, [GAMES])],
+  [k('tv', 114471, 1)]: [m(SHE_HULK, ['JustWatch'], { note: 'Avsnitt 4 räcker.', narrow: true })],
+  [k('tv', 198178, 1)]: [m(ECHO, ['The Ringer']), m(k('tv', 114471, 1), ['The Ringer'])],
+  [BRAVE_NEW_WORLD]: [m(BLACK_WIDOW, [TOMS]), m(WINTER_SOLDIER, [TOMS]), m(CIVIL_WAR, [TOMS])],
+  [k('movie', 986056)]: [m(BRAVE_NEW_WORLD, [GAMES]), m(HOMECOMING, [WRAP]), m(k('movie', 505642), [WRAP])],
+  [MARVELS]: [m(GUARDIANS, [GAMES])],
+  [k('movie', 447365)]: [m(INFINITY_WAR, [GAMES]), m(ENDGAME, [GAMES])],
+};
+
+for (const [target, extra] of Object.entries(MENTIONED)) {
+  if (extra.length === 0) continue;
   const list = (MARVEL_EDGES[target] ??= []);
   for (const e of extra) if (!list.some((x) => x.to === e.to)) list.push(e);
 }
