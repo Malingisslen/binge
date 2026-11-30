@@ -5,8 +5,9 @@
 // Run `node scripts/verify-watch-first.mjs` after editing: ids, dates and episode counts are
 // checked against TMDB there.
 //
-// Open: What If...?, Ms. Marvel's own list, She-Hulk, Secret Invasion, Echo, Agatha All Along,
-// Daredevil: Born Again, Ironheart and Wonder Man have no guide read yet and so no list.
+// What If...?, Ms. Marvel, She-Hulk and Echo have no list: the guides read call nothing needed.
+// Daredevil: Born Again has none yet: its guides call the Netflix series needed, and those are
+// not titles here.
 import { k, movie, need, season, type Need, type Node } from './watchFirst.model';
 
 export const MARVEL_NODES: Node[] = [
@@ -43,6 +44,10 @@ export const MARVEL_NODES: Node[] = [
   movie(634649, 'Spider-Man: No Way Home', 2021, '2021-12-15', 'Marvel', 'Spider-Man'),
   season(92749, 1, 'Moon Knight', 2022, '2022-03-30', 'Marvel', 'Moon Knight', 6),
   movie(453395, 'Doctor Strange in the Multiverse of Madness', 2022, '2022-05-04', 'Marvel', 'Doctor Strange'),
+  season(114472, 1, 'Secret Invasion', 2023, '2023-06-21', 'Marvel', 'Secret Invasion', 6),
+  season(138501, 1, 'Agatha All Along', 2024, '2024-09-18', 'Marvel', 'Agatha All Along', 9),
+  season(114471, 1, 'Ironheart', 2025, '2025-06-24', 'Marvel', 'Ironheart', 6),
+  season(198178, 1, 'Wonder Man', 2026, '2026-01-26', 'Marvel', 'Wonder Man', 8),
   season(92782, 1, 'Ms. Marvel', 2022, '2022-06-08', 'Marvel', 'Ms. Marvel', 6),
   movie(616037, 'Thor: Love and Thunder', 2022, '2022-07-06', 'Marvel', 'Thor'),
   movie(505642, 'Black Panther: Wakanda Forever', 2022, '2022-11-09', 'Marvel', 'Black Panther'),
@@ -238,5 +243,21 @@ export const MARVEL_EDGES: Record<string, Need[]> = {
     need(BLACK_WIDOW, 'Närmaste uppföljaren, enligt båda guiderna.', { guides: [GAMES, WRAP] }),
     need(HAWKEYE, 'Två avsnitt hänger ihop med filmen.', { guides: [GAMES], note: 'Avsnitt 4 och 5 räcker.', narrow: true }),
     need(ANT_MAN_WASP, 'Nämns som ett måste av TheWrap.', { guides: [WRAP] }),
+  ],
+  [k('tv', 114472, 1)]: [
+    need(CAPTAIN_MARVEL, 'Figuren från filmen är med i serien.', { guides: [TOMS, WRAP] }),
+  ],
+  [k('tv', 138501, 1)]: [
+    need(WANDAVISION, 'Serien fortsätter på en figur därifrån.', { guides: [GAMES] }),
+  ],
+  [k('tv', 114471, 1)]: [
+    need(STRANGE, 'Introducerar magin som serien använder.', { guides: [GAMES, 'JustWatch'] }),
+    need(k('movie', 453395), 'Fortsättningen på magin i filmen före.', { guides: [GAMES] }),
+    need(BLACK_PANTHER, 'Bakgrund till seriens värld.', { guides: ['JustWatch'] }),
+    need(k('movie', 505642), 'Fortsättningen på Wakanda-filmen.', { guides: ['JustWatch'] }),
+  ],
+  [k('tv', 198178, 1)]: [
+    need(IRON_MAN_3, 'Nödvändig bakgrund enligt TechRadar.', { guides: ['TechRadar'] }),
+    need(k('movie', 566525), 'Nödvändig bakgrund enligt TechRadar.', { guides: ['TechRadar'] }),
   ],
 };
