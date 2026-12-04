@@ -186,6 +186,27 @@ describe('cumulative lists', () => {
   });
 });
 
+describe('film series chains', () => {
+  it('each Harry Potter film needs every film before it, as "Bör ses", in release order', () => {
+    const last = watchFirstFor('movie', 12445)!;
+    expect(last.prereqs.map((p) => p.id)).toEqual([671, 672, 673, 674, 675, 767, 12444]);
+    expect(last.prereqs.every((p) => p.tier === 'must')).toBe(true);
+    expect(last.prereqs[0].label).toBe('Harry Potter and the Philosopher’s Stone');
+    expect(last.prereqs[6].label).toBe('Harry Potter and the Deathly Hallows: Part 1');
+    expect(last.universe).toBe('Harry Potter');
+  });
+
+  it('the first film of a series has no list, and the series do not mix', () => {
+    expect(watchFirstFor('movie', 671)).toBeUndefined();
+    expect(watchFirstFor('movie', 120)).toBeUndefined();
+    expect(watchFirstFor('movie', 49051)).toBeUndefined();
+    expect(watchFirstFor('movie', 57158)!.prereqs.map((p) => p.id)).toEqual([49051]);
+    const hobbit = watchFirstFor('movie', 122917)!;
+    expect(hobbit.prereqs.map((p) => p.id)).toEqual([49051, 57158]);
+    expect(watchFirstFor('movie', 122)!.prereqs.map((p) => p.id)).toEqual([120, 121]);
+  });
+});
+
 describe('watchFirstFor', () => {
   it('matches a film by id and a series by id plus season', () => {
     expect(watchFirstFor('movie', 453395)).toBeDefined();

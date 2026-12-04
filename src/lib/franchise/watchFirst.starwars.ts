@@ -1,5 +1,8 @@
-// Star Wars: titles and what each needs. Levels here were written before the sources were
-// recorded, so they carry no `guides` (see the rule in watchFirst.model.ts).
+// Star Wars: titles and what each needs. The levels are written by hand, not computed from
+// the guide rule in watchFirst.model.ts: the guides read on 2026-12-04 mostly list episodes
+// without a level, so the rule would drop Ahsoka's Clone Wars and Rebels episodes and Boba
+// Fett for Mandalorian season 3 to "Bra att ha sett". Malin decided to keep these levels as
+// they are (2026-12-04). The raw notes are in the project's see-forst/starwars-guider.txt.
 import { k, movie, season, show, type Need, type Node } from './watchFirst.model';
 
 export const STAR_WARS_NODES: Node[] = [

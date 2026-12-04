@@ -47,7 +47,8 @@ export interface Node {
   /** Release date, the order a list is shown in. */
   date: string;
   seasonEpisodes?: number;
-  universe: 'Marvel' | 'Star Wars';
+  /** Shown in the section heading: "Se först · Marvel". */
+  universe: string;
   /** The strand it belongs to: one row in the schema. */
   lane: string;
 }
