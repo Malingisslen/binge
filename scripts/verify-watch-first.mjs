@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 const key = process.env.NEXT_PUBLIC_TMDB_API_KEY;
 if (!key) throw new Error('NEXT_PUBLIC_TMDB_API_KEY is not set');
-const src = ['watchFirst.marvel.ts', 'watchFirst.starwars.ts', 'watchFirst.chains.ts']
+const src = ['watchFirst.marvel.ts', 'watchFirst.starwars.ts', 'watchFirst.fastfurious.ts', 'watchFirst.chains.ts']
   .map((f) => readFileSync(new URL(`../src/lib/franchise/${f}`, import.meta.url), 'utf8'))
   .join('\n');
 const rows = [];

@@ -17,12 +17,13 @@
 // Tiers written before the sources were recorded follow the guides read on 2026-11-28.
 // Reason texts are spoiler-free: why it matters, never what happens.
 //
-// The data lives in watchFirst.marvel.ts and watchFirst.starwars.ts, one file per universe,
+// The data lives in watchFirst.marvel.ts, watchFirst.starwars.ts and watchFirst.fastfurious.ts, one file per universe,
 // and watchFirst.chains.ts for film series generated from TMDB collections.
 // scripts/verify-watch-first.mjs reads the movie(), show() and season() rows of every data file by shape.
 
 import { CHAIN_EDGES, CHAIN_NODES } from './watchFirst.chains';
 import { key, type Need, type Node, type WatchFirstEntry, type WatchFirstPrereq, type WatchFirstRef, type WatchFirstTier } from './watchFirst.model';
+import { FAST_NODES, FAST_EDGES } from './watchFirst.fastfurious';
 import { MARVEL_NODES, MARVEL_EDGES } from './watchFirst.marvel';
 import { STAR_WARS_NODES, STAR_WARS_EDGES } from './watchFirst.starwars';
 
@@ -30,10 +31,10 @@ export type { WatchFirstTier, WatchFirstRef, WatchFirstPrereq, WatchFirstEntry }
 export { ruleTier, need } from './watchFirst.model';
 export type { Need, Node } from './watchFirst.model';
 
-export const NODES: Node[] = [...MARVEL_NODES, ...STAR_WARS_NODES, ...CHAIN_NODES];
+export const NODES: Node[] = [...MARVEL_NODES, ...STAR_WARS_NODES, ...FAST_NODES, ...CHAIN_NODES];
 
 /** What each title directly needs. The keys of this map are the titles that get a list. */
-export const EDGES: Record<string, Need[]> = { ...MARVEL_EDGES, ...STAR_WARS_EDGES, ...CHAIN_EDGES };
+export const EDGES: Record<string, Need[]> = { ...MARVEL_EDGES, ...STAR_WARS_EDGES, ...FAST_EDGES, ...CHAIN_EDGES };
 
 const byKey = new Map(NODES.map((n) => [key(n.ref), n]));
 

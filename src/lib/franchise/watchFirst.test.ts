@@ -196,6 +196,14 @@ describe('film series chains', () => {
     expect(last.universe).toBe('Harry Potter');
   });
 
+  it('Fast X needs the story chain as "Bör ses" and the opening films and Tokyo Drift as "Bra att ha sett"', () => {
+    const fastX = watchFirstFor('movie', 385687)!;
+    const tier = (id: number) => fastX.prereqs.find((p) => p.id === id)?.tier;
+    expect([13804, 51497, 82992, 168259, 337339, 385128].map(tier)).toEqual(Array(6).fill('must'));
+    expect([9799, 584, 9615].map(tier)).toEqual(Array(3).fill('nice'));
+    expect(fastX.prereqs.find((p) => p.id === 168259)?.neededBy).toContain('movie:337339:');
+  });
+
   it('the first film of a series has no list, and the series do not mix', () => {
     expect(watchFirstFor('movie', 671)).toBeUndefined();
     expect(watchFirstFor('movie', 120)).toBeUndefined();
