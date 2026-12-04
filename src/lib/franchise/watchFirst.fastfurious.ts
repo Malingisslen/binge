@@ -1,7 +1,8 @@
 // Fast & Furious: handwritten because release order is not story order (Tokyo Drift sits
 // after Fast & Furious 6 in the story). The guides read 2026-12-04 (RT, SlashFilm, TheWrap)
 // name titles in story order without calling any of them required, so only direct
-// continuations are "Bör ses" and the rest are mentioned. Hobbs & Shaw is left out: SlashFilm
+// continuations are "Bör ses" and the rest are mentioned. Furious 7 continues on Fast & Furious 6;
+// Tokyo Drift, which the story puts between them, is only mentioned. Hobbs & Shaw is left out: SlashFilm
 // calls it mostly irrelevant and the guides disagree on where it goes.
 import { k, movie, need, type Need, type Node } from './watchFirst.model';
 
@@ -14,7 +15,8 @@ const WRAP = 'TheWrap';
 export const FAST_NODES: Node[] = [
   movie(9799, 'The Fast and the Furious', 2001, '2001-06-22', U, L),
   movie(584, '2 Fast 2 Furious', 2003, '2003-06-05', U, L),
-  movie(9615, 'The Fast and the Furious: Tokyo Drift', 2006, '2006-06-03', U, L),
+  // Story order, not release order: the day after Fast & Furious 6, which all three guides place it behind.
+  { ...movie(9615, 'The Fast and the Furious: Tokyo Drift', 2006, '2006-06-03', U, L), readOrder: '2013-05-22' },
   movie(13804, 'Fast & Furious', 2009, '2009-04-02', U, L),
   movie(51497, 'Fast Five', 2011, '2011-04-20', U, L),
   movie(82992, 'Fast & Furious 6', 2013, '2013-05-21', U, L),

@@ -55,7 +55,8 @@ function prereqRow(
 
 /** Release date of a listed title, the order a strand is read in. */
 export function releaseDateOf(ref: WatchFirstRef): string {
-  return byKey.get(key(ref))?.date ?? '';
+  const n = byKey.get(key(ref));
+  return n?.readOrder ?? n?.date ?? '';
 }
 
 const STRENGTH: Record<WatchFirstTier, number> = { nice: 1, must: 2 };
@@ -119,7 +120,7 @@ export function buildEntry(
     }
   }
 
-  const dates = new Map([...nodes].map(([id, n]) => [id, n.date]));
+  const dates = new Map([...nodes].map(([id, n]) => [id, n.readOrder ?? n.date]));
   const byDate = (a: WatchFirstPrereq, b: WatchFirstPrereq): number =>
     (dates.get(key(a)) ?? '').localeCompare(dates.get(key(b)) ?? '');
 
