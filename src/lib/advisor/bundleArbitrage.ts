@@ -281,7 +281,7 @@ const RAW_SWEDISH_BUNDLES: SwedishBundle[] = [
     includedTiers: { 337: 'ads', 384: 'ads', 489: 'plus-ads', 431: 'ads' },
     bindingMonths: 0,
     startFeeKr: 0,
-    verifiedDate: '2026-09-27',
+    verifiedDate: '2026-12-04',
     url: 'https://www.tele2.se/tv/streaming-max',
   },
   // BIN-1335 — verifierat 2026-09-28 ur sidans egen produktdata på
