@@ -16,6 +16,35 @@ export const CHAIN_NODES: Node[] = [
   movie(49051, 'The Hobbit: An Unexpected Journey', 2012, '2012-12-12', 'Hobbit', 'Hobbit'),
   movie(57158, 'The Hobbit: The Desolation of Smaug', 2013, '2013-12-11', 'Hobbit', 'Hobbit'),
   movie(122917, 'The Hobbit: The Battle of the Five Armies', 2014, '2014-12-10', 'Hobbit', 'Hobbit'),
+  movie(70160, 'The Hunger Games', 2012, '2012-03-12', 'Hunger Games', 'Hunger Games'),
+  movie(101299, 'The Hunger Games: Catching Fire', 2013, '2013-11-15', 'Hunger Games', 'Hunger Games'),
+  movie(131631, 'The Hunger Games: Mockingjay - Part 1', 2014, '2014-11-19', 'Hunger Games', 'Hunger Games'),
+  movie(131634, 'The Hunger Games: Mockingjay - Part 2', 2015, '2015-11-18', 'Hunger Games', 'Hunger Games'),
+  movie(8966, 'Twilight', 2008, '2008-11-20', 'Twilight', 'Twilight'),
+  movie(18239, 'The Twilight Saga: New Moon', 2009, '2009-11-18', 'Twilight', 'Twilight'),
+  movie(24021, 'The Twilight Saga: Eclipse', 2010, '2010-06-23', 'Twilight', 'Twilight'),
+  movie(50619, 'The Twilight Saga: Breaking Dawn - Part 1', 2011, '2011-11-16', 'Twilight', 'Twilight'),
+  movie(50620, 'The Twilight Saga: Breaking Dawn - Part 2', 2012, '2012-11-13', 'Twilight', 'Twilight'),
+  movie(22, 'Pirates of the Caribbean: The Curse of the Black Pearl', 2003, '2003-07-09', 'Pirates of the Caribbean', 'Pirates of the Caribbean'),
+  movie(58, 'Pirates of the Caribbean: Dead Man’s Chest', 2006, '2006-07-06', 'Pirates of the Caribbean', 'Pirates of the Caribbean'),
+  movie(285, 'Pirates of the Caribbean: At World’s End', 2007, '2007-05-19', 'Pirates of the Caribbean', 'Pirates of the Caribbean'),
+  movie(1865, 'Pirates of the Caribbean: On Stranger Tides', 2011, '2011-05-15', 'Pirates of the Caribbean', 'Pirates of the Caribbean'),
+  movie(166426, 'Pirates of the Caribbean: Dead Men Tell No Tales', 2017, '2017-05-23', 'Pirates of the Caribbean', 'Pirates of the Caribbean'),
+  movie(603, 'The Matrix', 1999, '1999-03-31', 'Matrix', 'Matrix'),
+  movie(604, 'The Matrix Reloaded', 2003, '2003-05-15', 'Matrix', 'Matrix'),
+  movie(605, 'The Matrix Revolutions', 2003, '2003-11-05', 'Matrix', 'Matrix'),
+  movie(624860, 'The Matrix Resurrections', 2021, '2021-12-16', 'Matrix', 'Matrix'),
+  movie(105, 'Back to the Future', 1985, '1985-07-03', 'Tillbaka till framtiden', 'Tillbaka till framtiden'),
+  movie(165, 'Back to the Future Part II', 1989, '1989-11-22', 'Tillbaka till framtiden', 'Tillbaka till framtiden'),
+  movie(196, 'Back to the Future Part III', 1990, '1990-05-25', 'Tillbaka till framtiden', 'Tillbaka till framtiden'),
+  movie(198663, 'The Maze Runner', 2014, '2014-09-10', 'Maze Runner', 'Maze Runner'),
+  movie(294254, 'Maze Runner: The Scorch Trials', 2015, '2015-09-09', 'Maze Runner', 'Maze Runner'),
+  movie(336843, 'Maze Runner: The Death Cure', 2018, '2018-01-10', 'Maze Runner', 'Maze Runner'),
+  movie(862, 'Toy Story', 1995, '1995-11-22', 'Toy Story', 'Toy Story'),
+  movie(863, 'Toy Story 2', 1999, '1999-10-30', 'Toy Story', 'Toy Story'),
+  movie(10193, 'Toy Story 3', 2010, '2010-06-16', 'Toy Story', 'Toy Story'),
+  movie(301528, 'Toy Story 4', 2019, '2019-06-19', 'Toy Story', 'Toy Story'),
+  movie(1084244, 'Toy Story 5', 2026, '2026-06-17', 'Toy Story', 'Toy Story'),
 ];
 
 export const CHAIN_EDGES: Record<string, Need[]> = {
@@ -51,5 +80,71 @@ export const CHAIN_EDGES: Record<string, Need[]> = {
   ],
   [k('movie', 122917)]: [
     need(k('movie', 57158), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 101299)]: [
+    need(k('movie', 70160), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 131631)]: [
+    need(k('movie', 101299), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 131634)]: [
+    need(k('movie', 131631), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 18239)]: [
+    need(k('movie', 8966), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 24021)]: [
+    need(k('movie', 18239), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 50619)]: [
+    need(k('movie', 24021), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 50620)]: [
+    need(k('movie', 50619), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 58)]: [
+    need(k('movie', 22), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 285)]: [
+    need(k('movie', 58), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 1865)]: [
+    need(k('movie', 285), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 166426)]: [
+    need(k('movie', 1865), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 604)]: [
+    need(k('movie', 603), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 605)]: [
+    need(k('movie', 604), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 624860)]: [
+    need(k('movie', 605), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 165)]: [
+    need(k('movie', 105), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 196)]: [
+    need(k('movie', 165), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 294254)]: [
+    need(k('movie', 198663), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 336843)]: [
+    need(k('movie', 294254), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 863)]: [
+    need(k('movie', 862), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 10193)]: [
+    need(k('movie', 863), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 301528)]: [
+    need(k('movie', 10193), 'Fortsätter direkt på förra filmen.', { continuation: true }),
+  ],
+  [k('movie', 1084244)]: [
+    need(k('movie', 301528), 'Fortsätter direkt på förra filmen.', { continuation: true }),
   ],
 };

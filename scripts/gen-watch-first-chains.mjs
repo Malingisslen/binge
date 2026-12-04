@@ -9,6 +9,13 @@ const CHAINS = [
   { name: 'Harry Potter', collection: 1241 },
   { name: 'Sagan om ringen', collection: 119 },
   { name: 'Hobbit', collection: 121938 },
+  { name: 'Hunger Games', collection: 131635 },
+  { name: 'Twilight', collection: 33514 },
+  { name: 'Pirates of the Caribbean', collection: 295 },
+  { name: 'Matrix', collection: 2344 },
+  { name: 'Tillbaka till framtiden', collection: 264 },
+  { name: 'Maze Runner', collection: 295130 },
+  { name: 'Toy Story', collection: 10194 },
 ];
 
 const key = process.env.NEXT_PUBLIC_TMDB_API_KEY;
