@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { WATCH_FIRST, releaseDateOf, watchFirstFor, type PrereqState, type WatchFirstPrereq } from './watchFirst';
-import { OTHER_OPTIONAL_LANE, layoutSchema, groupLanes, pathOf, TARGET_KEY, CARD_W, CARD_H } from './schemaLayout';
+import { OTHER_OPTIONAL_LANE, layoutSchema, groupLanes, pathOf, showsLink, TARGET_KEY, CARD_W, CARD_H } from './schemaLayout';
 
 const keyOf = (p: { mediaType: string; id: number; season?: number }) => `${p.mediaType}:${p.id}:${p.season ?? ''}`;
 const unseen = (): PrereqState => 'unseen';
@@ -111,6 +111,23 @@ describe('layoutSchema', () => {
     const wanda = entry.prereqs.find((p) => p.label === 'WandaVision')!;
     expect(endgame.neededBy).toContain(keyOf(wanda));
     expect(pathOf(entry, keyOf(endgame)).has(keyOf(wanda))).toBe(true);
+  });
+
+  it('draws lines between strands from optional titles only on the way of a picked card', () => {
+    const entry = watchFirstFor('movie', 453395)!;
+    const layout = layoutSchema(entry, unseen);
+    const optionalDeps = layout.links.filter((l) => l.kind === 'dep' && l.tone === 'nice' && l.across);
+    expect(optionalDeps.length).toBeGreaterThan(0);
+    const insideStrand = layout.links.filter((l) => l.kind === 'dep' && l.tone === 'nice' && !l.across);
+    expect(insideStrand.length).toBeGreaterThan(0);
+    for (const l of insideStrand) expect(showsLink(l, null)).toBe(true);
+    for (const l of optionalDeps) expect(showsLink(l, null)).toBe(false);
+    const one = optionalDeps[0];
+    expect(showsLink(one, new Set([one.from, one.to]))).toBe(true);
+    expect(showsLink(one, new Set([one.from]))).toBe(false);
+    const rest = layout.links.filter((l) => !(l.kind === 'dep' && l.tone === 'nice' && l.across));
+    expect(rest.length).toBeGreaterThan(0);
+    for (const l of rest) expect(showsLink(l, null)).toBe(true);
   });
 
   it('ends every line into the target at the target card', () => {
