@@ -46,6 +46,8 @@ export interface Node {
   year: number;
   /** Release date, the order a list is shown in. */
   date: string;
+  /** Sorts the list and numbers the schema instead of `date` where the story order differs from release order. */
+  readOrder?: string;
   seasonEpisodes?: number;
   /** Shown in the section heading: "Se först · Marvel". */
   universe: string;
