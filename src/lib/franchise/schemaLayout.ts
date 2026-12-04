@@ -35,7 +35,17 @@ export interface SchemaLayout {
   target: { x: number; y: number };
   labels: { x: number; y: number; text: string }[];
   /** `chain` joins neighbours in a strand and runs into the target; `dep` is "this title needs that one". */
-  links: { d: string; tone: LinkTone; kind: 'chain' | 'dep'; from: string; to: string }[];
+  links: { d: string; tone: LinkTone; kind: 'chain' | 'dep'; from: string; to: string; /** The line joins two strands, not two titles of one strand. */ across?: boolean }[];
+}
+
+/**
+ * Lines between strands that start at an optional title are drawn only on the way of a
+ * picked card: with many optional titles they would otherwise cross into a tangle. Lines
+ * inside one strand are the strand's own flow and always show.
+ */
+export function showsLink(link: SchemaLayout['links'][number], path: Set<string> | null): boolean {
+  if (link.kind !== 'dep' || link.tone !== 'nice' || !link.across) return true;
+  return path != null && path.has(link.from) && path.has(link.to);
 }
 
 /** One reading order for every listed title, required and optional alike, by release date. */
@@ -186,7 +196,7 @@ export function layoutSchema(entry: WatchFirstEntry, stateOf: (p: WatchFirstPrer
   for (const c of cards) {
     for (const dk of c.prereq.neededBy ?? []) {
       const d = at.get(dk);
-      if (d) links.push({ d: depPath(c, d), tone: toneOf(c.prereq), kind: 'dep', from: key(c.prereq), to: key(d.prereq) });
+      if (d) links.push({ d: depPath(c, d), tone: toneOf(c.prereq), kind: 'dep', from: key(c.prereq), to: key(d.prereq), across: c.y !== d.y });
     }
     if (c.prereq.direct) {
       links.push({

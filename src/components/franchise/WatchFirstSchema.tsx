@@ -8,7 +8,7 @@ import { titleHref } from '@/lib/tmdb/client';
 import { key } from '@/lib/franchise/watchFirst.model';
 import { isDone, type PrereqState, type WatchFirstEntry, type WatchFirstPrereq, type WatchFirstRef } from '@/lib/franchise/watchFirst';
 import {
-  layoutSchema, groupLanes, pathOf, readingNumbers, CARD_W, CARD_H, TARGET_W, TARGET_H, type LinkTone, type SchemaCard,
+  layoutSchema, groupLanes, pathOf, readingNumbers, showsLink, CARD_W, CARD_H, TARGET_W, TARGET_H, type LinkTone, type SchemaCard,
 } from '@/lib/franchise/schemaLayout';
 
 /** Below this width the strands stack as blocks; a sideways diagram would not stay readable. */
@@ -245,6 +245,7 @@ function WideSchema({
       <div style={{ position: 'absolute', left: 0, top: 0, width: layout.width, height: layout.height, transform: `scale(${scale})`, transformOrigin: '0 0' }}>
         <svg width={layout.width} height={layout.height} aria-hidden style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}>
           {layout.links.map((l, i) => {
+            if (!showsLink(l, pick.path)) return null;
             const on = pick.path?.has(l.from) && pick.path.has(l.to);
             const style = LINK_STYLE[l.tone];
             const base = l.kind === 'dep' && l.tone !== 'seen' ? DEP_STROKE : style.stroke;
