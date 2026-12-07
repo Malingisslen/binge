@@ -1,8 +1,8 @@
 {
-  "lastRun": "2026-11-30",
+  "lastRun": "2026-12-07",
   "dossiersRefreshed": 0,
   "worldWatchRoles": 1,
   "retroDue": false,
   "acceptRate": null,
-  "notes": "Dossier-staleness dir absent (expected, gitignored local state). World-watch: only Security Architect due (weekly); Legal/GDPR Counsel and DPO not due (monthly, scanned 2026-11-16). Re-checked the 2026-11-03 Next.js advisory batch (7 moderate/high) directly -- still not material, static export unchanged, next@16.4.3 unchanged. Firebase JS SDK jumped 12.18.0 -> 13.4.0 (Trusted Types CSP support, not a security fix) -- not material. firestore-rules-relnotes and gh-changelog-dependabot feeds are stale/dead on the server side (2022 and 2025 content respectively) -- carried forward, not a scan failure on our end. No ticket filed. bin-505-plan.md still has 22 unchecked boxes -- left in place. No other *-plan.md files to sweep. Retro not due (shakedown and full retro types both already have a matching event in events.jsonl)."
+  "notes": "Dossier-staleness dir absent (expected, gitignored local state). World-watch: only Security Architect due this week (weekly); Legal/GDPR Counsel and DPO not due (monthly, next due 2026-12-16). All 6 sources fetched, nothing material -- Next.js advisory batch, Firebase JS SDK, Firestore rules notes and reCAPTCHA notes all unchanged from last cycle. The gh-changelog-dependabot feed itself changed shape (now redirects to the general GitHub changelog, no Dependabot-specific filter survives) -- noted as a watch item, not a security finding. No ticket filed. bin-505-plan.md still has 22 unchecked boxes -- left in place. No other *-plan.md files to sweep. Retro not due (shakedown and full both already logged)."
 }
