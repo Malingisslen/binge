@@ -1072,5 +1072,11 @@
     "title": "Anxious People",
     "reason": "partial-coverage",
     "checkedAt": "2026-12-08T03:10:54.333Z"
+  },
+  {
+    "tmdbId": 111820,
+    "title": "Hammarvik",
+    "reason": "no-wiki",
+    "checkedAt": "2026-12-09T06:41:14.868Z"
   }
 ]
