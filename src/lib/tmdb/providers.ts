@@ -52,7 +52,7 @@ export const SWEDISH_PROVIDERS: SwedishProvider[] = [
     id: 8, name: 'Netflix', shortName: 'Netflix', color: '#E50914', type: 'flatrate', defaultMonthlyCost: 169,
     // Säg upp: https://help.netflix.com/sv/node/407 (läst 2026-10-06)
     manageUrl: 'https://www.netflix.com/cancelplan', manageUrlVerifiedDate: '2026-12-04',
-    priceVerifiedDate: '2026-11-04',
+    priceVerifiedDate: '2026-12-11',
     // 175 = "Netflix Kids", TMDB:s egen variantpost för samma abonnemang — inte en egen
     // tjänst. Utan aliaset renderas en titel TMDB märker med 175 som en okänd leverantör.
     // Id:t kommer ur BIN-1073:s svep av /watch/providers/movie?watch_region=SE 2026-09-02.
@@ -97,7 +97,7 @@ export const SWEDISH_PROVIDERS: SwedishProvider[] = [
   },
   {
     id: 76, name: 'Viaplay', shortName: 'Viaplay', color: '#FF6B00', type: 'flatrate', defaultMonthlyCost: 169,
-    priceVerifiedDate: '2026-11-05',
+    priceVerifiedDate: '2026-12-11',
     // live-verifierat 2026-07-02 — https://viaplay.se — reklam = 99 ORDINARIE utan bindning
     // (79 var reklam + 6 mån bindning); total = 749 ordinarie reklamfritt (699 = Total med reklam) (BIN-406)
     // live-verifierat 2026-09-02 — https://viaplay.se — medium = 449 ordinarie, ingen kampanj
@@ -125,7 +125,7 @@ export const SWEDISH_PROVIDERS: SwedishProvider[] = [
     // timeline-lanes + Hem-widget) med "TV4 Play" (providerName i råd-texterna).
     // Ett namn överallt (A3, QA-audit 2026-06-09).
     id: 489, name: 'TV4 Play', shortName: 'TV4 Play', color: '#E2001A', type: 'flatrate', defaultMonthlyCost: 169,
-    priceVerifiedDate: '2026-11-04',
+    priceVerifiedDate: '2026-12-11',
     // 1944 = TMDB:s nuvarande primär-id för TV4 Play. 1759 = retirerade C More
     // (uppgick i TV4 Play); finns inte längre i TMDB:s live-katalog men gammal
     // sparad provider-data kan innehålla det → canonicalisera till TV4 Play.
@@ -177,7 +177,7 @@ export const SWEDISH_PROVIDERS: SwedishProvider[] = [
     // webbläsare (BIN-1399): Fan SEK 85.00/mo, Mega Fan SEK 99.00/mo, VAT inclusive.
     // Katalogen modellerar inte årspriserna (850 respektive 990).
     id: 323, name: 'Crunchyroll', shortName: 'Crunchyroll', color: '#F47521', type: 'flatrate', defaultMonthlyCost: 85,
-    priceVerifiedDate: '2026-11-05',
+    priceVerifiedDate: '2026-12-11',
     // 1968 = "Crunchyroll Amazon Channel" (live-verifierat SE-id 2026-06-10).
     // 283 = TMDB:s nuvarande bas-id för Crunchyroll på titel-nivå (live-verifierat
     // 2026-06-20 via /tv/37854 → SE flatrate 283). Behåll 323 som primär så
@@ -197,7 +197,7 @@ export const SWEDISH_PROVIDERS: SwedishProvider[] = [
     id: 431, name: 'SkyShowtime', shortName: 'SkyShowtime', color: '#0D1D40', type: 'flatrate', defaultMonthlyCost: 109,
     // Säg upp: https://www.skyshowtime.com/se/help/article/how-do-i-cancel-my-skyshowtime-subscription (läst 2026-11-03) — hjälpsidan anger nu /se/account/plans, var /en/
     manageUrl: 'https://www.skyshowtime.com/se/account/plans', manageUrlVerifiedDate: '2026-12-04',
-    priceVerifiedDate: '2026-11-04',
+    priceVerifiedDate: '2026-12-11',
     // 1773 = TMDB:s nuvarande SE-id för SkyShowtime (katalog-endpoint 2026-06-20). (BIN-64)
     // 531 = nedlagda Paramount+ (SE-nedläggning 2022-10-01, uppgick i SkyShowtime — BIN-404);
     // aliasa hit så gammal sparad Paramount+-data + ev. TMDB-titlar mappar till efterträdaren.
@@ -217,7 +217,7 @@ export const SWEDISH_PROVIDERS: SwedishProvider[] = [
     id: 335, name: 'YouTube Premium', shortName: 'YouTube', color: '#FF0000', type: 'flatrate', defaultMonthlyCost: 169,
     // Säg upp: https://support.google.com/youtube/answer/6308278?hl=sv (läst 2026-10-06)
     manageUrl: 'https://www.youtube.com/paid_memberships', manageUrlVerifiedDate: '2026-12-04',
-    priceVerifiedDate: '2026-11-04',
+    priceVerifiedDate: '2026-12-11',
     // 188 = TMDB:s nuvarande SE-id för YouTube Premium (katalog-endpoint 2026-06-20). (BIN-64)
     aliases: [188],
     tiers: [
