@@ -28,8 +28,8 @@ shrink the array is dead code that implies a guard it doesn't provide. The two j
 branches are the only paths that grow `memberUids`; the cap belongs exactly there.
 
 **2. Do NOT pin `name`/`defaults` in the owner-update branch.** Security #4 caught that
-this branch is the sole authorizer of the legit rename path (`updateGroupSettings`,
-`src/lib/firebase/groups.ts:56–59`). Pinning them would silently break renames. Lock
+this branch is the sole authorizer of the legit rename path (~~`updateGroupSettings`,
+`src/lib/firebase/groups.ts:56–59`~~, struck 2026-12-11, see Notice below). Pinning them would silently break renames. Lock
 only identity/membership-shape fields (`ownerUid`, `inviteTokenHash`,
 `inviteTokenRotatedAt`).
 
@@ -78,3 +78,9 @@ rules deploy.
 - No erasure impact: leave/delete shrink `memberUids` and are never blocked by the cap
   (DPO #6; verified in `deleteAccount`).
 - Tier C: needs Malin's sign-off + manual `firebase deploy --only firestore:rules`.
+
+## Notice 2026-12-11 — the rename reference is outdated (decision unchanged)
+The decision above stands. The rename path is now `updateGroup` in `src/lib/firebase/groups.ts`
+(it patches `name` and `defaults`), and it still goes through the owner-update branch of the
+rules, so `name`/`defaults` stay unpinned there. The `groups.ts:68–92` range cited in item 5
+is also stale: `rotateInviteToken` and `disableInviteToken` now live further down in the same file.

@@ -15,7 +15,7 @@ this as one uniform "UTC day-key bug class."
 Not every day-key is a product-facing reporting window. Two listed sites are **vendor-quota
 windows** whose doc-id must mirror the *external API's own daily reset*, which is UTC:
 
-- `streamingOffers/index.ts` `motnDay` — MOTN's 100/day, already documented UTC ("don't harmonize").
+- ~~`streamingOffers/index.ts` `motnDay` — MOTN's 100/day~~ (struck 2026-12-11, see Notice below).
 - `titleRatings/index.ts` `today()` — keys `omdbBudget/{day}` capping us under OMDb's free 1000/day.
   OMDb resets that quota on its own UTC clock.
 
@@ -30,7 +30,7 @@ data-date sites on UTC with an explicit clarifying comment at each.**
 
 - Migrated → `stockholmDayId`: `insights/rollup.ts` `dateId` (+ retention cutoff follows it),
   `weeklyDigest` `runDate`, `leavingRollup` `today` label, `rotationReminder` `today`.
-- Kept UTC (commented): `streamingOffers` `motnDay`, `titleRatings` `today()`,
+- Kept UTC (commented): `titleRatings` `today()`,
   `leavingRollup/logic.ts` `isoFromUnix`, `streamingOffers/parse.ts` `isoDate`,
   `rotationReminder/logic.ts` `isoPlusDays` (pure calendar math on a passed ISO string).
 - **Deciding tier:** cost-cap integrity (no double-spend of a vendor quota) over literal
@@ -48,3 +48,9 @@ data-date sites on UTC with an explicit clarifying comment at each.**
 ## Decided by
 Financial Controller #3 (owns vendor-budget windows + the Blaze cap). Deviation from the ticket's
 "migrate all" framing is deliberate and documented here.
+
+## Notice 2026-12-11 — the MOTN reference is outdated (decision unchanged)
+The decision above stands: vendor-quota windows stay UTC. Only the MOTN example was wrong.
+BIN-541 (2026-07-17) found MOTN's quota is per month, not 100/day, and replaced `motnDay`
+with `motnBillingCycleId` in `functions/src/util/dayId.ts` (a UTC billing-cycle id, also used
+by `streamingOffers/budget.ts` and `leavingRollup`). It is still a vendor-quota key and still UTC.
