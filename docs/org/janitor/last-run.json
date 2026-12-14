@@ -1,8 +1,8 @@
 {
-  "lastRun": "2026-12-07",
+  "lastRun": "2026-12-14",
   "dossiersRefreshed": 0,
   "worldWatchRoles": 1,
   "retroDue": false,
   "acceptRate": null,
-  "notes": "Dossier-staleness dir absent (expected, gitignored local state). World-watch: only Security Architect due this week (weekly); Legal/GDPR Counsel and DPO not due (monthly, next due 2026-12-16). All 6 sources fetched, nothing material -- Next.js advisory batch, Firebase JS SDK, Firestore rules notes and reCAPTCHA notes all unchanged from last cycle. The gh-changelog-dependabot feed itself changed shape (now redirects to the general GitHub changelog, no Dependabot-specific filter survives) -- noted as a watch item, not a security finding. No ticket filed. bin-505-plan.md still has 22 unchecked boxes -- left in place. No other *-plan.md files to sweep. Retro not due (shakedown and full both already logged)."
+  "notes": "Dossier-staleness dir absent (expected, gitignored local state). World-watch: only Security Architect due this week (weekly); Legal/GDPR Counsel and DPO not due (monthly, next due 2026-12-16). Lean WebSearch pass: Next.js announced a scheduled security release for 2026-12-15 (tomorrow, 8 High + 1 Medium + 1 Low) but no advisory text published yet -- awareness only, re-check next cycle once it ships. Firebase JS SDK unchanged at 13.4.0. No ticket filed. bin-505-plan.md still has 22 unchecked boxes -- left in place. No other *-plan.md files to sweep. Retro not due (shakedown and full both already logged)."
 }
