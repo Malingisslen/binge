@@ -20,7 +20,6 @@
  */
 
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
 import { sendPushToUser } from '../push';
 import { stockholmDayId } from '../util/dayId';
@@ -39,79 +38,76 @@ async function fetchFeed() {
   return parseFeed(await res.json());
 }
 
-export const priceChangeNotify = onSchedule(
-  { schedule: 'every 24 hours', region: 'europe-west1', timeoutSeconds: 300, memory: '256MiB' },
-  async () => {
-    let rows;
+export async function runPriceChangeNotify(): Promise<void> {
+  let rows;
+  try {
+    rows = await fetchFeed();
+  } catch (err) {
+    logger.error('priceChangeNotify: feed fetch failed', err);
+    return;
+  }
+  if (!rows) {
+    logger.error('priceChangeNotify: feed failed validation, nothing sent');
+    return;
+  }
+
+  const db = getFirestore();
+  const pending = [];
+  for (const row of freshRows(rows, stockholmDayId())) {
+    const marker = db.collection('priceChangeNotifyState').doc(row.key);
+    if ((await marker.get()).exists) continue;
+    pending.push({ row, marker });
+  }
+  if (pending.length === 0) {
+    logger.info('priceChangeNotify done', { freshRows: 0 });
+    return;
+  }
+
+  let snap;
+  try {
+    // En läsning per opt-in-användare, bara de körningar som har en ny rad. Ingen
+    // sidindelning ännu; select() hämtar bara fälten rowAppliesTo och pushen läser.
+    snap = await db
+      .collection('users')
+      .where('notificationSettings.priceChanges', '==', true)
+      .select('myProviders', 'providerTiers', 'providerPauses', 'notificationSettings')
+      .get();
+  } catch (err) {
+    logger.error('priceChangeNotify: user query failed', err);
+    return;
+  }
+
+  let notified = 0;
+  let failed = 0;
+  for (const { row, marker } of pending) {
+    // create, inte set: en överlappande körning som hunnit först får raden.
     try {
-      rows = await fetchFeed();
-    } catch (err) {
-      logger.error('priceChangeNotify: feed fetch failed', err);
-      return;
+      await marker.create({ notifiedAt: FieldValue.serverTimestamp(), done: false });
+    } catch {
+      continue;
     }
-    if (!rows) {
-      logger.error('priceChangeNotify: feed failed validation, nothing sent');
-      return;
-    }
-
-    const db = getFirestore();
-    const pending = [];
-    for (const row of freshRows(rows, stockholmDayId())) {
-      const marker = db.collection('priceChangeNotifyState').doc(row.key);
-      if ((await marker.get()).exists) continue;
-      pending.push({ row, marker });
-    }
-    if (pending.length === 0) {
-      logger.info('priceChangeNotify done', { freshRows: 0 });
-      return;
-    }
-
-    let snap;
-    try {
-      // En läsning per opt-in-användare, bara de körningar som har en ny rad. Ingen
-      // sidindelning ännu; select() hämtar bara fälten rowAppliesTo och pushen läser.
-      snap = await db
-        .collection('users')
-        .where('notificationSettings.priceChanges', '==', true)
-        .select('myProviders', 'providerTiers', 'providerPauses', 'notificationSettings')
-        .get();
-    } catch (err) {
-      logger.error('priceChangeNotify: user query failed', err);
-      return;
-    }
-
-    let notified = 0;
-    let failed = 0;
-    for (const { row, marker } of pending) {
-      // create, inte set: en överlappande körning som hunnit först får raden.
+    for (const doc of snap.docs) {
       try {
-        await marker.create({ notifiedAt: FieldValue.serverTimestamp(), done: false });
-      } catch {
-        continue;
-      }
-      for (const doc of snap.docs) {
-        try {
-          const data = doc.data();
-          if (!rowAppliesTo(row, data)) continue;
-          const pushEnabled = (data.notificationSettings as { pushEnabled?: boolean } | undefined)?.pushEnabled === true;
-          await sendPushToUser(doc.id, {
-            title: row.title,
-            body: row.body,
-            actionUrl: '/savings/',
-            tag: `price-change-${row.key}`,
-          }, { pushEnabled });
-          notified += 1;
-        } catch (err) {
-          failed += 1;
-          logger.error(`priceChangeNotify: user ${doc.id} failed`, err);
-        }
-      }
-      try {
-        await marker.update({ done: true });
+        const data = doc.data();
+        if (!rowAppliesTo(row, data)) continue;
+        const pushEnabled = (data.notificationSettings as { pushEnabled?: boolean } | undefined)?.pushEnabled === true;
+        await sendPushToUser(doc.id, {
+          title: row.title,
+          body: row.body,
+          actionUrl: '/savings/',
+          tag: `price-change-${row.key}`,
+        }, { pushEnabled });
+        notified += 1;
       } catch (err) {
-        logger.error(`priceChangeNotify: partial send, marker ${row.key} not closed`, err);
+        failed += 1;
+        logger.error(`priceChangeNotify: user ${doc.id} failed`, err);
       }
     }
-    logger.info('priceChangeNotify done', { freshRows: pending.length, optedInUsers: snap.size, notified, failed });
-  },
-);
+    try {
+      await marker.update({ done: true });
+    } catch (err) {
+      logger.error(`priceChangeNotify: partial send, marker ${row.key} not closed`, err);
+    }
+  }
+  logger.info('priceChangeNotify done', { freshRows: pending.length, optedInUsers: snap.size, notified, failed });
+}

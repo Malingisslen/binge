@@ -16,7 +16,6 @@
  */
 
 import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
 import { sendPushToUser } from '../push';
 import { detectPriceDrop } from '../streamingOffers/priceDrop';
@@ -134,22 +133,19 @@ async function processTitle(
   return results.filter((r) => r.status === 'fulfilled').length;
 }
 
-export const priceDropNotify = onSchedule(
-  { schedule: 'every 24 hours', region: 'europe-west1', timeoutSeconds: 300, memory: '512MiB' },
-  async () => {
-    let films: WantedFilm[] = [];
-    try { films = await readWantedFilms(); }
-    catch (err) { logger.error('priceDropNotify: watchlist scan failed', err); return; }
-    const byTitle = new Map<number, WantedFilm[]>();
-    for (const it of films) { const arr = byTitle.get(it.tmdbId); if (arr) arr.push(it); else byTitle.set(it.tmdbId, [it]); }
-    const nowMs = Date.now();
-    // One settings read per distinct owner, reused across every title they want.
-    const settingsByUid = await readSettingsByUid(films.map((f) => f.uid));
-    let totalNotified = 0;
-    for (const [tmdbId, items] of byTitle) {
-      try { totalNotified += await processTitle(tmdbId, items, nowMs, settingsByUid); }
-      catch (err) { logger.error(`priceDropNotify: title ${tmdbId} failed`, err); }
-    }
-    logger.info('priceDropNotify done', { wantedFilmDocs: films.length, uniqueTitles: byTitle.size, notified: totalNotified });
-  },
-);
+export async function runPriceDropNotify(): Promise<void> {
+  let films: WantedFilm[] = [];
+  try { films = await readWantedFilms(); }
+  catch (err) { logger.error('priceDropNotify: watchlist scan failed', err); return; }
+  const byTitle = new Map<number, WantedFilm[]>();
+  for (const it of films) { const arr = byTitle.get(it.tmdbId); if (arr) arr.push(it); else byTitle.set(it.tmdbId, [it]); }
+  const nowMs = Date.now();
+  // One settings read per distinct owner, reused across every title they want.
+  const settingsByUid = await readSettingsByUid(films.map((f) => f.uid));
+  let totalNotified = 0;
+  for (const [tmdbId, items] of byTitle) {
+    try { totalNotified += await processTitle(tmdbId, items, nowMs, settingsByUid); }
+    catch (err) { logger.error(`priceDropNotify: title ${tmdbId} failed`, err); }
+  }
+  logger.info('priceDropNotify done', { wantedFilmDocs: films.length, uniqueTitles: byTitle.size, notified: totalNotified });
+}

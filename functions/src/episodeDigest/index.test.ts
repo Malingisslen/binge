@@ -74,13 +74,10 @@ vi.mock('firebase-admin/firestore', () => ({
     },
   }),
 }));
-vi.mock('firebase-functions/v2/scheduler', () => ({
-  onSchedule: (_opts: unknown, handler: () => Promise<void>) => handler,
-}));
 vi.mock('firebase-functions/v2', () => ({ logger: h.logger }));
 vi.mock('../push', () => ({ sendPushToUser: h.push }));
 
-import { episodeMorningDigest } from './index';
+import { runEpisodeMorningDigest } from './index';
 import { mediaTypeDocId } from '../shared/mediaTypeDocId';
 
 // ---- fixtures ---------------------------------------------------------------------
@@ -120,7 +117,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
-const run = () => (episodeMorningDigest as unknown as () => Promise<void>)();
+const run = () => runEpisodeMorningDigest();
 
 describe('episodeMorningDigest', () => {
   it('(1) writes one dated card and sends exactly one push per user, with the card and push saying the same thing', async () => {

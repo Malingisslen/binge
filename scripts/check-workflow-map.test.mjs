@@ -637,7 +637,7 @@ test('function walk — the real entry point yields every deployed export, sorte
   const found = enumerateFunctionExports();
   // One of each export shape, so a parser that handles only one cannot pass.
   assert.ok(found.includes('onFriendRequestCreate'), 'inline `export const` trigger missing');
-  assert.ok(found.includes('retentionCleanup'), '`export { x } from` re-export missing');
+  assert.ok(found.includes('communityRatingMaintain'), '`export { x } from` re-export missing');
   // The export BIN-891 was filed about: it was in the tree and outside the universe.
   assert.ok(found.includes('logRecapMiss'), 'logRecapMiss missing — the drift this check exists for');
   assert.ok(found.length >= MIN_FUNCTION_EXPORTS, `only ${found.length} exports parsed`);

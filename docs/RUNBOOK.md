@@ -383,7 +383,7 @@ Console, i den här ordningen:
   så ingenting går förlorat medan den ligger.
 - **Saknas raden `retentionCleanup done` helt** men `retentionCleanup: scheduled
   sweeps done` finns: körningen dog i en av de sopningar som kör EFTER den
-  raden, inom 300 s-budgeten. De som kör före gick igenom — det är just därför
+  raden, inom dailyDispatch-körningen. De som kör före gick igenom — det är just därför
   raden skrivs separat. Vilka som ligger på vilken sida framgår av
   `runRetentionCleanup` i `functions/src/retentionCleanup/runCleanup.ts`.
 - **Saknas BÅDA raderna** för en körning som startade: den dog före

@@ -36,9 +36,9 @@ summary says so, and a deploy by hand asks before migrating it.
 
 **After any functions deploy, verify the scheduled jobs still exist** (`firebase functions:list`
 + Cloud Scheduler Console) — a missing one means a background job silently stopped:
-`rollupInsights`, `episodeReleaseNotify`, `showReturnNotify`, `availableNotify`,
-`retentionCleanup` (daily — GDPR retention), `reclaimOrphanFollows` (weekly),
-`streamingOffersRefresh`, `cineasternaCatalogSync`.
+`dailyDispatch` (08:00, runs the daily tasks incl. GDPR retention), `periodicDispatch`
+(09:00, weekly/monthly tasks) and `episodeReleaseNotify` (every 6 h). Each task's last
+run is in Firestore `schedulerRuns/{daily|periodic}`.
 
 Index builds are **async** — a scheduled job that reads a not-yet-`Enabled` collection-group
 index logs errors until the build finishes (Firestore Console → Indexes). Several newer
@@ -78,7 +78,7 @@ Post-deploy verification:
 ```bash
 curl -I https://binge.nu | grep -iE "content-security-policy|strict-transport|x-content-type|x-frame|referrer-policy|permissions-policy"
 firebase functions:log --only episodeReleaseNotify   # expect the "episodeNotify done {...}" line
-firebase functions:log --only retentionCleanup       # see the IAM check below
+firebase functions:log --only dailyDispatch          # retention runs inside it; see the IAM check below
 ```
 
 **retentionCleanup needs IAM roles no other function needs.** It is the only place in
@@ -106,7 +106,7 @@ The static check has no such dependency and is three commands:
 
 ```bash
 # 1. which service account does the function run as?
-gcloud functions describe retentionCleanup --region=europe-west1 --gen2   --project=binge-nu --format="value(serviceConfig.serviceAccountEmail)"
+gcloud functions describe dailyDispatch --region=europe-west1 --gen2   --project=binge-nu --format="value(serviceConfig.serviceAccountEmail)"
 # → 879931819959-compute@developer.gserviceaccount.com
 
 # 2. which roles does it hold?
@@ -140,7 +140,7 @@ returns early when no `fcmTokens` doc exists anywhere, logging `skippedAuthBatch
 without having asked Auth anything. `checkedUids` is how many uids were actually put to
 Auth; `skippedAuthBatches: -1` means the whole scan died.
 
-- Don't wait a day — Cloud Scheduler → `firebase-schedule-retentionCleanup-europe-west1`
+- Don't wait a day — Cloud Scheduler → `firebase-schedule-dailyDispatch-europe-west1`
   → **Force run**.
 - `checkedUids: 0` **with `skippedAuthBatches: 0`**? No device has a push token at all.
   Tick push in Inställningar on one device, then force-run again. (`checkedUids: 0` with

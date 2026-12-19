@@ -17,7 +17,6 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { resolveTmdbId } from '../shared/mediaTypeDocId';
 import { onlyUserWatchlistDocs } from '../shared/watchlistPath';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
 import {
   statusDistribution,
@@ -243,47 +242,44 @@ export async function computeRollup(): Promise<RollupData> {
  * Scheduled entrypoint. Writes insights/daily (the live snapshot the API reads)
  * and insights/{YYYY-MM-DD} (history for Fas 2 trend charts).
  */
-export const rollupInsights = onSchedule(
-  { schedule: 'every 24 hours', region: 'europe-west1', timeoutSeconds: 300, memory: '512MiB' },
-  async () => {
-    const rollup = await computeRollup();
-    const db = getFirestore();
-    // Stockholm day-id (BIN-350). The same dateId flows into expiredInsightDocIds
-    // below, so the history write + retention sweep stay on one timezone basis.
-    // One-time cutover blip: the day this flips UTC→Stockholm, a single history
-    // doc may land under an adjacent date-id. Harmless — each rollup is a full
-    // current-state snapshot (idempotent), never an additive per-day counter, so
-    // no reporting day is double-counted or dropped.
-    const dateId = stockholmDayId(new Date(rollup.computedAt));
-    await Promise.all([
-      db.collection('insights').doc('daily').set(rollup),
-      db.collection('insights').doc(dateId).set(rollup),
-    ]);
+export async function runRollupInsights(): Promise<void> {
+  const rollup = await computeRollup();
+  const db = getFirestore();
+  // Stockholm day-id (BIN-350). The same dateId flows into expiredInsightDocIds
+  // below, so the history write + retention sweep stay on one timezone basis.
+  // One-time cutover blip: the day this flips UTC→Stockholm, a single history
+  // doc may land under an adjacent date-id. Harmless — each rollup is a full
+  // current-state snapshot (idempotent), never an additive per-day counter, so
+  // no reporting day is double-counted or dropped.
+  const dateId = stockholmDayId(new Date(rollup.computedAt));
+  await Promise.all([
+    db.collection('insights').doc('daily').set(rollup),
+    db.collection('insights').doc(dateId).set(rollup),
+  ]);
 
-    // BIN-326: sweep dated history older than the retention window so the
-    // collection can't grow unbounded. listDocuments() returns refs without
-    // per-doc reads; best-effort (a failed sweep never blocks the rollup write).
-    let pruned = 0;
-    try {
-      const refs = await db.collection('insights').listDocuments();
-      const expired = new Set(expiredInsightDocIds(refs.map((r) => r.id), dateId, RETENTION_DAYS));
-      const toDelete = refs.filter((r) => expired.has(r.id));
-      if (toDelete.length > 0) {
-        const batch = db.batch();
-        for (const ref of toDelete) batch.delete(ref);
-        await batch.commit();
-        pruned = toDelete.length;
-      }
-    } catch (err) {
-      logger.error('rollup: history retention sweep failed', err);
+  // BIN-326: sweep dated history older than the retention window so the
+  // collection can't grow unbounded. listDocuments() returns refs without
+  // per-doc reads; best-effort (a failed sweep never blocks the rollup write).
+  let pruned = 0;
+  try {
+    const refs = await db.collection('insights').listDocuments();
+    const expired = new Set(expiredInsightDocIds(refs.map((r) => r.id), dateId, RETENTION_DAYS));
+    const toDelete = refs.filter((r) => expired.has(r.id));
+    if (toDelete.length > 0) {
+      const batch = db.batch();
+      for (const ref of toDelete) batch.delete(ref);
+      await batch.commit();
+      pruned = toDelete.length;
     }
+  } catch (err) {
+    logger.error('rollup: history retention sweep failed', err);
+  }
 
-    logger.info('rollup written', {
-      titlesTracked: rollup.totals.titlesTracked,
-      users: rollup.totals.users,
-      readsUsed: rollup.readsUsed,
-      partial: rollup.partial,
-      prunedHistoryDocs: pruned,
-    });
-  },
-);
+  logger.info('rollup written', {
+    titlesTracked: rollup.totals.titlesTracked,
+    users: rollup.totals.users,
+    readsUsed: rollup.readsUsed,
+    partial: rollup.partial,
+    prunedHistoryDocs: pruned,
+  });
+}

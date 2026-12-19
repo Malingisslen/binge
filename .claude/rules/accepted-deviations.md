@@ -95,3 +95,4 @@ headings differ.
 ## BIN-1470: tvOverview läser ägarens och hushållets data utanför isTvOf — 2026-11-01
 ## Hushållets titlar och ett hushåll per person kontrolleras av klienten — 2026-11-03
 ## BIN-1490: en inloggad deltagare kan få tillbaka sitt veto, och reglerna kopplar det inte till ett ångrat veto — 2026-11-04
+## BIN-1193 efterföljare: retentionCleanup hålls av dailyDispatch-timeouten, inte av en egen funktions — 2026-12-19

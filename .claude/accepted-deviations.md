@@ -2893,3 +2893,13 @@ git grep -n -e "export async function undoVeto" -- src/lib/firebase/sessions.ts
 4. Att något på servern (en funktion, matchningen i en regel) börjar läsa `vetoRemaining` som en gräns.
 
 **Re-open when:** veto får en verkan utanför sessionens egen matchning, eller vetot ska vara en gräns som reglerna håller.
+
+## BIN-1193 efterföljare: retentionCleanup hålls av dailyDispatch-timeouten, inte av en egen funktions — 2026-12-19
+Efterföljare till `## BIN-1193` (2026-09-20), som står kvar ordagrant. Posten vilade på
+att svepet var en egen funktion med eget `timeoutSeconds`. Sedan Cloud Scheduler-jobben
+slogs ihop körs det som uppgift nummer två i `dailyDispatch` (`functions/src/scheduler/index.ts`),
+vars gräns är 1800 s för hela körningen. En hängd skanning hålls alltså tillbaka av den
+gränsen, och `RETENTION_TIMEOUT_SECONDS` i `runHealth.ts` styr bara hur länge en startad
+körning räknas som pågående. Uppgiften ligger tidigt just för att larmet inte kan rapportera
+en körning som aldrig startade. Kommando: `grep -n "retentionCleanup" functions/src/scheduler/index.ts`.
+**Re-open when:** uppgiften flyttas bakom andra uppgifter, eller dailyDispatch får en uppgift som kan hänga längre än en halvtimme.

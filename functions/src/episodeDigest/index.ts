@@ -21,7 +21,6 @@
  */
 
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
 import { sendPushToUser } from '../push';
 import { stockholmDayId } from '../util/dayId';
@@ -103,38 +102,35 @@ async function sendDigest(uid: string, queued: Parameters<typeof itemsForUser>[1
   return true;
 }
 
-export const episodeMorningDigest = onSchedule(
-  { schedule: '0 8 * * *', timeZone: 'Europe/Stockholm', region: 'europe-west1', timeoutSeconds: 300, memory: '256MiB' },
-  async () => {
-    const now = Date.now();
-    const runDate = stockholmDayId(new Date(now));
-    const yesterdayId = stockholmDayId(new Date(now - DAY_MS));
-    let queue: Awaited<ReturnType<typeof readQueue>>;
-    try { queue = await readQueue(); }
-    catch (err) { logger.error('episodeMorningDigest: queue read failed', err); return; }
+export async function runEpisodeMorningDigest(): Promise<void> {
+  const now = Date.now();
+  const runDate = stockholmDayId(new Date(now));
+  const yesterdayId = stockholmDayId(new Date(now - DAY_MS));
+  let queue: Awaited<ReturnType<typeof readQueue>>;
+  try { queue = await readQueue(); }
+  catch (err) { logger.error('episodeMorningDigest: queue read failed', err); return; }
 
-    const byUser = groupQueueByUser(queue);
-    const failed = new Set<string>();
-    let sent = 0;
-    for (const [uid, queued] of byUser) {
-      try { if (await sendDigest(uid, queued, runDate, yesterdayId)) sent += 1; }
-      catch (err) { failed.add(uid); logger.error(`episodeMorningDigest: user ${uid} failed`, err); }
-    }
+  const byUser = groupQueueByUser(queue);
+  const failed = new Set<string>();
+  let sent = 0;
+  for (const [uid, queued] of byUser) {
+    try { if (await sendDigest(uid, queued, runDate, yesterdayId)) sent += 1; }
+    catch (err) { failed.add(uid); logger.error(`episodeMorningDigest: user ${uid} failed`, err); }
+  }
 
-    const db = getFirestore();
-    const done = new Set([...byUser.keys()].filter((u) => !failed.has(u)));
-    for (const show of queue) {
-      const readIds = new Set(show.pending.map((p) => p.episodeId));
-      const ref = db.collection('episodeNotifyState').doc(String(show.tmdbId));
-      try {
-        await db.runTransaction(async (tx) => {
-          const current = (await tx.get(ref)).get('pending');
-          const rest = settlePending(Array.isArray(current) ? (current as PendingEpisode[]) : [], readIds, done, now);
-          if (rest.length === 0) tx.update(ref, { pending: FieldValue.delete(), hasPending: FieldValue.delete() });
-          else tx.update(ref, { pending: rest });
-        });
-      } catch (err) { logger.error(`episodeMorningDigest: settling queue for ${show.tmdbId} failed`, err); }
-    }
-    logger.info('episodeMorningDigest done', { shows: queue.length, users: byUser.size, sent, failed: failed.size });
-  },
-);
+  const db = getFirestore();
+  const done = new Set([...byUser.keys()].filter((u) => !failed.has(u)));
+  for (const show of queue) {
+    const readIds = new Set(show.pending.map((p) => p.episodeId));
+    const ref = db.collection('episodeNotifyState').doc(String(show.tmdbId));
+    try {
+      await db.runTransaction(async (tx) => {
+        const current = (await tx.get(ref)).get('pending');
+        const rest = settlePending(Array.isArray(current) ? (current as PendingEpisode[]) : [], readIds, done, now);
+        if (rest.length === 0) tx.update(ref, { pending: FieldValue.delete(), hasPending: FieldValue.delete() });
+        else tx.update(ref, { pending: rest });
+      });
+    } catch (err) { logger.error(`episodeMorningDigest: settling queue for ${show.tmdbId} failed`, err); }
+  }
+  logger.info('episodeMorningDigest done', { shows: queue.length, users: byUser.size, sent, failed: failed.size });
+}

@@ -66,7 +66,14 @@ Read only when the staged diff touches this chapter's paths (see .claude/shared-
 - **"Claim in a transaction, work outside, release on failure" has a hard-timeout hole.** GCP force-kills a
   timed-out function with no `finally`, so a kill between claim and release sticks the flag for the cycle —
   bound the window under the platform timeout, or give the claim a LEASE timestamp. Transactions retry the
-  callback, so `.add()` duplicates; use idempotent `.doc(id).set()`.
+  callback, so `.add()` duplicates; use idempotent `.doc(id).set()`. **The same kill crosses task
+  boundaries when scheduled jobs are merged into one dispatcher:** a per-task try/catch isolates a THROW,
+  never a hang, a platform timeout or an OOM, and a start-time budget check cannot stop a task already
+  running. Ask per dispatcher, not only the daily one, which task is an erasure or alarm path
+  (`retentionCleanup` watches itself; `reclaimOrphanFollows` erases `followers`), what unbounded vendor
+  call sits ahead of it, and what the old per-function timeouts summed to against the new ceiling. Also re-run every
+  ledger command that greps the moved `timeoutSeconds` (found in review, scheduler consolidation; archive
+  2026-12-19).
 - **A v2 event trigger that `throw`s "to retry" retries NOTHING without `retry: true`** — the option
   defaults off (`firebase-functions/lib/v2/options.d.ts`, and `communityRatings/index.ts` records it).
   When a trigger is the SOLE cleanup path (a sweep deliberately skips the artifact), no retry means a

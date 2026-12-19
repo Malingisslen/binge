@@ -11853,3 +11853,50 @@ Info only: `request.auth != null` rather than `isSignedIn()` lets a TV token's `
 clause on a `tv_<device>` seat — the write branch already admits that seat, so nothing new.
 Observed during the run: untracked `src/test/rules/zzmut-m0..m5.test.ts` appeared from a sibling session's
 mutation harness; not mine, not deleted, flagged to the caller (BIN-624 class: they corrupt later full runs).
+
+### 2026-12-19 — Scheduler consolidation: a dispatcher couples failure domains (retention starvation)
+
+Diff: 15 `onSchedule` functions became `run…` tasks in `functions/src/scheduler/` (`dailyDispatch` 08:00,
+`periodicDispatch` 09:00, 1800s timeout, `BUDGET_MS` = 1500s checked only before each task starts).
+Secret union verified complete: TMDB_API_KEY (availableNotify, returnNotify, cineasterna/resolve),
+MOTN_API_KEY (streamingOffers, leavingRollup), ADMIN_UID (cineasterna, leavingRollup, streamingOffers,
+retentionCleanup via util/notifyOnce). No previously secretless task reads any env var except
+insights/traffic.ts, which only apiInsights imports. `schedulerRuns` default-deny verified (no top-level
+variable match in firestore.rules; recursive wildcards only for likes/comments/reactions).
+
+Blocking finding: `runTasks` isolates a throw, not a hang/timeout/OOM. `runScheduledRetentionCleanup` is
+LAST of nine daily tasks; the old per-function timeouts of those nine sum to 2940s vs 1500s budget / 1800s
+kill. A slow or hung earlier task skips retention (budget) or kills the instance during it. Retention is the
+sole Art. 17 erasure path for releaseNotifyState/.../notified, friendRequestPushes, followPushes,
+sessionInvitePushes, orphaned Console-deleted user trees, profile-less Auth accounts, and also carries the
+BIN-1422 backup check. Its BIN-1317 alarm runs only inside retention, so a recurring starvation is exactly
+"Ett schema som slutar köra helt", which BIN-1317 lists as NOT accepted. BIN-1193 accepts a hang inside
+retention's own scans under its own 300s timeout, not siblings starving it. Ledger premises moved:
+BIN-1193's `grep -n "timeoutSeconds" functions/src/retentionCleanup/index.ts` now returns nothing; BIN-1317's
+"Timeouten är oförändrad" no longer holds; `RUN_IN_PROGRESS_GRACE_MS` still derives from 300s. Same shape on
+periodicDispatch: cineasterna/resolve.ts fetch has no AbortSignal and runs first, ahead of
+reclaimOrphanFollows. Fix options offered: move retention to the front (after the digest), cap each task
+with its old timeout via Promise.race, or keep retention its own job (one more Scheduler job); and a
+dated successor ledger entry for BIN-1193/1317 surfaced to Malin.
+
+Non-blocking: `lastError: String(err).slice(0,300)` persisted to `schedulerRuns/*` and never cleared on
+success; a Firestore NOT_FOUND from tmdbTosSweep `commitClears` (`batch.update` on users/{uid}/watchlist,
+rethrown) carries the document path, so a uid lands in an admin-only doc with no erasure path.
+
+### 2026-12-19 — Scheduler consolidation r3: daily fix verified, periodic sibling still open
+
+Mutation checks (snapshot to scratchpad, hash-verified restore to the staged blobs 5ee332c/e0a1103):
+retention moved behind streamingOffersRefresh -> order.test.ts 1 failed; retention entry removed -> 1 failed;
+`lastError` = `String(err)` / `err.message` / dropped -> runTasks.test.ts 1 failed each. Survivor:
+`run:` of the retentionCleanup entry pointed at runRollupInsights keeps order.test.ts green (name-only scan);
+caught by tsc `noUnusedLocals` only because the real import goes unused — a two-name swap would pass both.
+
+Not fixed by the round: `PERIODIC_TASKS` still runs `cineasternaCatalogSync` first and
+`cineasterna/resolve.ts` `fetch` has no AbortSignal (undici default header/body timeouts only), ahead of
+`reclaimOrphanFollows`, which ledger entries (BIN-1063 steg 2, line ~735) and data-retention-policy name as
+the `followers` erasure path. Kill mid-cineasterna -> no lastOkAt for either -> both due again next day ->
+same order. Delay, not loss; self-heals once TMDB answers; no alarm on that path. Rated Medium non-blocking
+(fix: swap order or AbortSignal.timeout). The ledger successor covers dailyDispatch only and names no
+decider; BIN-1193 "INTE accepterat" 2 requires "eget beslut" for a raised ceiling, and BIN-1317's
+"Timeouten är oförändrad" is superseded only implicitly. Lesson folded into the server chapter bullet:
+ask per dispatcher, not only the one the previous finding named.

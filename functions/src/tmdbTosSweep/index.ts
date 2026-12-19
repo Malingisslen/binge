@@ -62,7 +62,6 @@
 
 import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore';
 import type { UpdateData, DocumentData } from 'firebase-admin/firestore';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
 import { ALL_SELECT_KEYS } from './logic';
 import { runTmdbFieldsSweep, type SweepIo, type SweepScanDoc, type SweepClearTarget } from './runSweep';
@@ -76,61 +75,58 @@ const PAGE_SIZE = 2000;
 /** Durable control + audit doc (also holds the cross-run cursor + the mutate gate). */
 const STATE_PATH = 'sweepState/tmdbFieldsSweep';
 
-export const tmdbFieldsSweep = onSchedule(
-  { schedule: 'every 720 hours', region: 'europe-west1', timeoutSeconds: 300, memory: '512MiB' },
-  async () => {
-    const db = getFirestore();
-    const stateRef = db.doc(STATE_PATH);
+export async function runScheduledTmdbFieldsSweep(): Promise<void> {
+  const db = getFirestore();
+  const stateRef = db.doc(STATE_PATH);
 
-    const io: SweepIo = {
-      pageSize: PAGE_SIZE,
-      deleteSentinel: FieldValue.delete(),
-      serverTimestamp: FieldValue.serverTimestamp(),
-      log: logger,
-      now: () => Date.now(),
+  const io: SweepIo = {
+    pageSize: PAGE_SIZE,
+    deleteSentinel: FieldValue.delete(),
+    serverTimestamp: FieldValue.serverTimestamp(),
+    log: logger,
+    now: () => Date.now(),
 
-      readState: async () => (await stateRef.get()).data(),
-      mergeState: async (patch) => {
-        await stateRef.set(patch, { merge: true });
-      },
+    readState: async () => (await stateRef.get()).data(),
+    mergeState: async (patch) => {
+      await stateRef.set(patch, { merge: true });
+    },
 
-      scanPage: async (cursor, pageSize): Promise<SweepScanDoc[]> => {
-        // orderBy(documentId()) uses Firestore's automatic collection-group index
-        // (no firestore.indexes.json entry — same as retentionCleanup's __name__
-        // paging). `.select(...)` narrows bandwidth (read count is unchanged) to
-        // just the group stamps + clearable fields we need to judge
-        // staleness/presence.
-        let q = db
-          .collectionGroup('watchlist')
-          .orderBy(FieldPath.documentId())
-          .select(...ALL_SELECT_KEYS)
-          .limit(pageSize);
-        if (cursor) q = q.startAfter(cursor);
-        const snap = await q.get();
-        return snap.docs.map((d) => ({ path: d.ref.path, data: d.data() }));
-      },
+    scanPage: async (cursor, pageSize): Promise<SweepScanDoc[]> => {
+      // orderBy(documentId()) uses Firestore's automatic collection-group index
+      // (no firestore.indexes.json entry — same as retentionCleanup's __name__
+      // paging). `.select(...)` narrows bandwidth (read count is unchanged) to
+      // just the group stamps + clearable fields we need to judge
+      // staleness/presence.
+      let q = db
+        .collectionGroup('watchlist')
+        .orderBy(FieldPath.documentId())
+        .select(...ALL_SELECT_KEYS)
+        .limit(pageSize);
+      if (cursor) q = q.startAfter(cursor);
+      const snap = await q.get();
+      return snap.docs.map((d) => ({ path: d.ref.path, data: d.data() }));
+    },
 
-      commitClears: async (
-        targets: readonly SweepClearTarget[],
-        onCommitted: (count: number) => void,
-      ) => {
-        for (let i = 0; i < targets.length; i += BATCH_SIZE) {
-          const chunk = targets.slice(i, i + BATCH_SIZE);
-          const batch = db.batch();
-          for (const { path, payload } of chunk) {
-            // update() (not set-merge): the payload is runSweep's fixed allowlist
-            // of the stale groups' fields + their own stamps, so this is never a
-            // read-modify-write and never touches a fresh sibling group.
-            batch.update(db.doc(path), payload as UpdateData<DocumentData>);
-          }
-          await batch.commit();
-          // Report only AFTER the commit resolves, so the audit counts durable
-          // writes — a later chunk throwing leaves this chunk correctly counted.
-          onCommitted(chunk.length);
+    commitClears: async (
+      targets: readonly SweepClearTarget[],
+      onCommitted: (count: number) => void,
+    ) => {
+      for (let i = 0; i < targets.length; i += BATCH_SIZE) {
+        const chunk = targets.slice(i, i + BATCH_SIZE);
+        const batch = db.batch();
+        for (const { path, payload } of chunk) {
+          // update() (not set-merge): the payload is runSweep's fixed allowlist
+          // of the stale groups' fields + their own stamps, so this is never a
+          // read-modify-write and never touches a fresh sibling group.
+          batch.update(db.doc(path), payload as UpdateData<DocumentData>);
         }
-      },
-    };
+        await batch.commit();
+        // Report only AFTER the commit resolves, so the audit counts durable
+        // writes — a later chunk throwing leaves this chunk correctly counted.
+        onCommitted(chunk.length);
+      }
+    },
+  };
 
-    await runTmdbFieldsSweep(io);
-  },
-);
+  await runTmdbFieldsSweep(io);
+}

@@ -11,17 +11,13 @@
  */
 
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
-import { defineSecret } from 'firebase-functions/params';
 import { fetchExpiringChanges } from './motnChanges';
 import { buildLeavingRollupFromChanges } from './logic';
 import { stockholmDayId, motnBillingCycleId } from '../util/dayId';
 import { applyThrottleObservation, notifyOnceForCycle, reserveMotnSlot, sendAdminSystemNotification } from '../util/notifyOnce';
-import { LEAVING_HARD_CYCLE_CAP, CADENCE_HOURS } from './config';
+import { LEAVING_HARD_CYCLE_CAP } from './config';
 
-const MOTN_API_KEY = defineSecret('MOTN_API_KEY');
-const ADMIN_UID = defineSecret('ADMIN_UID');
 
 const WINDOW_DAYS = 31; // MOTN caps the changes window at 31 days ahead
 
@@ -63,96 +59,91 @@ async function notifyAdminLeavingStale(): Promise<boolean> {
   );
 }
 
-export const leavingRollup = onSchedule(
-  // BIN-543: reduced from daily to CADENCE_HOURS (96h / 4 days, see ./config.ts)
-  // — see the cadence/budget arithmetic proof above LEAVING_HARD_CYCLE_CAP.
-  { schedule: `every ${CADENCE_HOURS} hours`, region: 'europe-west1', timeoutSeconds: 300, memory: '256MiB', secrets: [MOTN_API_KEY, ADMIN_UID] },
-  async () => {
-    const db = getFirestore();
-    const nowMs = Date.now();
-    const nowSec = Math.floor(nowMs / 1000);
-    const toSec = nowSec + WINDOW_DAYS * 24 * 60 * 60;
-    // BIN-350: "generated on" label shown to Swedish users → Stockholm wall-clock
-    // day. (The per-title leaving dates inside byProvider come from MOTN's own
-    // timestamps via isoFromUnix and stay UTC — those are data-dates, not a bucket.)
-    const today = stockholmDayId();
+export async function runLeavingRollup(): Promise<void> {
+  const db = getFirestore();
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const toSec = nowSec + WINDOW_DAYS * 24 * 60 * 60;
+  // BIN-350: "generated on" label shown to Swedish users → Stockholm wall-clock
+  // day. (The per-title leaving dates inside byProvider come from MOTN's own
+  // timestamps via isoFromUnix and stay UTC — those are data-dates, not a bucket.)
+  const today = stockholmDayId();
 
-    // Own billing-cycle-keyed counter, separate from streamingOffers' — see
-    // motnBillingCycleId's doc comment for why the anchor is a working
-    // assumption, not a confirmed fact.
-    const motnCycle = motnBillingCycleId(new Date(nowMs));
-    const budgetRef = db.collection('motnLeavingBudget').doc(motnCycle);
-    const budgetSnap = await budgetRef.get();
-    const usedThisCycle = (budgetSnap.get('count') as number | undefined) ?? 0;
+  // Own billing-cycle-keyed counter, separate from streamingOffers' — see
+  // motnBillingCycleId's doc comment for why the anchor is a working
+  // assumption, not a confirmed fact.
+  const motnCycle = motnBillingCycleId(new Date(nowMs));
+  const budgetRef = db.collection('motnLeavingBudget').doc(motnCycle);
+  const budgetSnap = await budgetRef.get();
+  const usedThisCycle = (budgetSnap.get('count') as number | undefined) ?? 0;
 
-    // Cloud Scheduler is at-least-once — a retry within this window is treated
-    // as a duplicate and skipped (mirrors streamingOffersRefresh).
-    //
-    // Code review (2026-07-17), round 3: `lastRunAt` must be written AFTER the
-    // risky pagination work, not before it. A prior version wrote it here,
-    // up front — if the run then crashed/timed out mid-pagination (the exact
-    // scenario this guard exists to police), a genuine Scheduler retry would
-    // see the just-written `lastRunAt`, wrongly treat the crashed run as
-    // "already handled", and skip for the full 20h with zero progress. Moved
-    // to right after fetchExpiringChanges resolves (below) — same point
-    // streamingOffersRefresh's equivalent guard writes at (only once the risky
-    // network work has actually returned, not before starting it).
-    const lastRunAt = budgetSnap.get('lastRunAt') as number | undefined;
-    if (lastRunAt !== undefined && nowMs - lastRunAt < IDEMPOTENCY_WINDOW_MS) {
-      logger.info('leavingRollup: skipping duplicate run (within 20h window)', { lastRunAt, nowMs });
-      return;
-    }
+  // Cloud Scheduler is at-least-once — a retry within this window is treated
+  // as a duplicate and skipped (mirrors streamingOffersRefresh).
+  //
+  // Code review (2026-07-17), round 3: `lastRunAt` must be written AFTER the
+  // risky pagination work, not before it. A prior version wrote it here,
+  // up front — if the run then crashed/timed out mid-pagination (the exact
+  // scenario this guard exists to police), a genuine Scheduler retry would
+  // see the just-written `lastRunAt`, wrongly treat the crashed run as
+  // "already handled", and skip for the full 20h with zero progress. Moved
+  // to right after fetchExpiringChanges resolves (below) — same point
+  // streamingOffersRefresh's equivalent guard writes at (only once the risky
+  // network work has actually returned, not before starting it).
+  const lastRunAt = budgetSnap.get('lastRunAt') as number | undefined;
+  if (lastRunAt !== undefined && nowMs - lastRunAt < IDEMPOTENCY_WINDOW_MS) {
+    logger.info('leavingRollup: skipping duplicate run (within 20h window)', { lastRunAt, nowMs });
+    return;
+  }
 
-    if (usedThisCycle >= LEAVING_HARD_CYCLE_CAP) {
-      logger.warn('leavingRollup: MOTN cycle cap already reached — skipping run', { motnCycle, usedThisCycle });
-      // Cheap, no risky I/O involved — safe to stamp lastRunAt here directly.
-      await notifyOnceForCycle(budgetRef, notifyAdminLeavingStale, { lastRunAt: nowMs });
-      return;
-    }
+  if (usedThisCycle >= LEAVING_HARD_CYCLE_CAP) {
+    logger.warn('leavingRollup: MOTN cycle cap already reached — skipping run', { motnCycle, usedThisCycle });
+    // Cheap, no risky I/O involved — safe to stamp lastRunAt here directly.
+    await notifyOnceForCycle(budgetRef, notifyAdminLeavingStale, { lastRunAt: nowMs });
+    return;
+  }
 
-    const canFetchPage = (): Promise<boolean> => reserveMotnSlot(budgetRef, LEAVING_HARD_CYCLE_CAP);
+  const canFetchPage = (): Promise<boolean> => reserveMotnSlot(budgetRef, LEAVING_HARD_CYCLE_CAP);
 
-    const result = await fetchExpiringChanges(nowSec, toSec, canFetchPage);
-    // The risky network work has returned (successfully, even if its own
-    // result is incomplete) — safe to mark this invocation as handled now.
-    await budgetRef.set({ lastRunAt: nowMs, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  const result = await fetchExpiringChanges(nowSec, toSec, canFetchPage);
+  // The risky network work has returned (successfully, even if its own
+  // result is incomplete) — safe to mark this invocation as handled now.
+  await budgetRef.set({ lastRunAt: nowMs, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
 
-    // Code review: 'clean' only if we actually got a real (non-429) vendor
-    // response this run — zero pages fetched (budget denied before any HTTP
-    // call, or the API-key-missing null case) proves nothing and must not
-    // reset an in-progress 429-confirmation streak (reserveThrottleSignal
-    // treats that as 'no_signal').
-    const observation = result?.rateLimited ? 'rate_limited' : (result?.pagesFetched ?? 0) > 0 ? 'clean' : 'no_signal';
-    await applyThrottleObservation(budgetRef, observation, LEAVING_HARD_CYCLE_CAP, notifyAdminLeavingStale, { motnCycle });
+  // Code review: 'clean' only if we actually got a real (non-429) vendor
+  // response this run — zero pages fetched (budget denied before any HTTP
+  // call, or the API-key-missing null case) proves nothing and must not
+  // reset an in-progress 429-confirmation streak (reserveThrottleSignal
+  // treats that as 'no_signal').
+  const observation = result?.rateLimited ? 'rate_limited' : (result?.pagesFetched ?? 0) > 0 ? 'clean' : 'no_signal';
+  await applyThrottleObservation(budgetRef, observation, LEAVING_HARD_CYCLE_CAP, notifyAdminLeavingStale, { motnCycle });
 
-    if (!result) {
-      logger.error('leavingRollup: MOTN changes returned no data (no API key); leaving previous rollup intact');
-      return;
-    }
-    // Code review: `complete` (motnChanges.ts) is the single source of truth
-    // for "was this a full, trustworthy pagination pass" — true only when
-    // pagination reached its genuine natural end. Any other exit (429, our
-    // own budget denial, a plain network/5xx error mid-pagination, a
-    // malformed hasMore/nextCursor response) leaves it false, so a truncated
-    // pull can never silently overwrite the public rollup with an
-    // under-reported list — whether it ended up empty or partial-but-nonzero.
-    if (!result.complete) {
-      logger.warn('leavingRollup: run did not complete a full pagination pass — leaving previous rollup intact', {
-        motnCycle, rateLimited: result.rateLimited, pagesFetched: result.pagesFetched, changesFetched: result.changes.length,
-      });
-      return;
-    }
-
-    const rollup = buildLeavingRollupFromChanges(result.changes, result.shows);
-    const providerCount = Object.keys(rollup.byProvider).length;
-    const titleCount = Object.values(rollup.byProvider).reduce((n, list) => n + list.length, 0);
-
-    await db.collection('streamingLeaving').doc('current').set({
-      byProvider: rollup.byProvider,
-      today,
-      generatedAt: FieldValue.serverTimestamp(),
+  if (!result) {
+    logger.error('leavingRollup: MOTN changes returned no data (no API key); leaving previous rollup intact');
+    return;
+  }
+  // Code review: `complete` (motnChanges.ts) is the single source of truth
+  // for "was this a full, trustworthy pagination pass" — true only when
+  // pagination reached its genuine natural end. Any other exit (429, our
+  // own budget denial, a plain network/5xx error mid-pagination, a
+  // malformed hasMore/nextCursor response) leaves it false, so a truncated
+  // pull can never silently overwrite the public rollup with an
+  // under-reported list — whether it ended up empty or partial-but-nonzero.
+  if (!result.complete) {
+    logger.warn('leavingRollup: run did not complete a full pagination pass — leaving previous rollup intact', {
+      motnCycle, rateLimited: result.rateLimited, pagesFetched: result.pagesFetched, changesFetched: result.changes.length,
     });
+    return;
+  }
 
-    logger.info('leavingRollup done', { changes: result.changes.length, providers: providerCount, titles: titleCount });
-  },
-);
+  const rollup = buildLeavingRollupFromChanges(result.changes, result.shows);
+  const providerCount = Object.keys(rollup.byProvider).length;
+  const titleCount = Object.values(rollup.byProvider).reduce((n, list) => n + list.length, 0);
+
+  await db.collection('streamingLeaving').doc('current').set({
+    byProvider: rollup.byProvider,
+    today,
+    generatedAt: FieldValue.serverTimestamp(),
+  });
+
+  logger.info('leavingRollup done', { changes: result.changes.length, providers: providerCount, titles: titleCount });
+}

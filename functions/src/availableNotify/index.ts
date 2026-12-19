@@ -44,15 +44,12 @@
  */
 
 import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
-import { defineSecret } from 'firebase-functions/params';
 import { sendPushToUser } from '../push';
 import { fetchSeFlatrate } from './tmdb';
 import { fetchReleaseDates } from '../releaseNotify/tmdb';
 import { runAvailableNotify, type NotifyIo } from './runNotify';
 
-const TMDB_API_KEY = defineSecret('TMDB_API_KEY');
 
 // BIN-515: bounded scan. The old single `.get()` materialized the whole matching
 // collection-group in one query — an uncapped read-bill that can breach Firestore's
@@ -170,9 +167,6 @@ const adminIo: NotifyIo = {
   sendPush: (uid, payload, opts) => sendPushToUser(uid, payload, opts),
 };
 
-export const availableNotify = onSchedule(
-  { schedule: 'every 24 hours', region: 'europe-west1', timeoutSeconds: 540, memory: '512MiB', secrets: [TMDB_API_KEY] },
-  async () => {
-    await runAvailableNotify(adminIo);
-  },
-);
+export async function runScheduledAvailableNotify(): Promise<void> {
+  await runAvailableNotify(adminIo);
+}
