@@ -1,7 +1,5 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
-
 ## Working agreement
 
 - **Solo, push-direct-to-main.** No PRs, no feature branches — commit and push to
@@ -45,16 +43,10 @@ one `binge-code-reviewer` run over its diff before commit; a sensitive path gets
 reviewers its commit gate names.
 
 **Cast the stakeholders BEFORE writing the plan**:
-1. `node docs/org/route.mjs <paths>` → `{ tier, reasonCode, policy, sensitive, panel, roles,
-   highStakes, reason, unmappedCode, unownedCode }`, `tier` ∈ `skip` / `medium` / `top`.
-   Route a new feature or a cost move with `--feature`: the router cannot see either from
-   the paths. Deterministic, no agents. Don't hand-roll a second risk judgment — this is the
-   same router `/linear` and `/stakeholder-review` use.
-   **Branch on `reasonCode`, not on the prose in `reason`**. `skip` is always
-   harmless (`ordinary` / `doc-only` / `no-code-paths`). Do not write a consumer that tests
-   for `skip` + `unmapped-code`
-   (no such state exists, and the branch would read as satisfied forever). And
-   `unownedCode` can be non-empty even when `reasonCode` is `'owned'`, when only SOME of
+1. Run `node docs/org/route.mjs <paths>` (add `--feature` for a new feature or a cost move,
+   which the router cannot see from paths). It decides who reviews, so don't add a second risk
+   judgment. Act on `tier` and `reasonCode`; the file header explains every field. Also read
+   `unownedCode`: some paths can lack an owner even when `reasonCode` is `owned`.
    the paths have an owner: read the array, not only the code.
 2. `medium` → one blind critique from the owning role; `top` → the full panel concurrently,
    each grounded in its dossier section (`docs/role-responsibilities.md §N` +
@@ -96,9 +88,7 @@ reviewer some other way, point it at both.
 Binge (binge.nu) is a Swedish media tracker for movies and TV shows — track what you're
 watching, want to watch, and have watched, with Swedish streaming availability as the
 killer feature (Prisjakt for media: dense, functional, data-forward). UI is in Swedish.
-Metadata comes from the TMDB v3 REST API (fetched directly, no SDK); everything else about
-the stack lives in `package.json` — read it rather than trusting a copy here (a prior
-version of this section claimed Next 14 while the app ran 16).
+Metadata comes from the TMDB v3 REST API, fetched directly without an SDK.
 
 ## Commands
 
@@ -118,36 +108,8 @@ firebase deploy --except hosting
 
 Client-side-only SPA: Next.js App Router + `output: 'export'`, all data fetched
 client-side with React Query, no server routes. Deep reference lives in the trigger-loaded
-rules below — a `/compact` drops them until the matching file is opened again, so open it
+rules in `.claude/rules/` — a `/compact` drops them until the matching file is opened again, so open it
 before trusting your own judgment on that surface.
-
-## Trigger-loaded reference (`.claude/rules/`, `paths:` frontmatter)
-
-Not loaded every session — only when Claude reads a file matching a rule's `paths:`.
-
-Which paths trigger a rule is answered only by that file's own `paths:` frontmatter (BIN-1020), and
-this hand-kept list says only what each rule is for: `ls .claude/rules/` if you doubt it is complete.
-
-- `design-system.md` — Direction H layout/tokens/tvåaccentregeln/poster-duotone/new-view
-  recipe.
-- `calendar.md` — calendar entry model + sources.
-- `accepted-deviations.md` — the index of decided deviations; review agents read the
-  matching entry in the ledger, `.claude/accepted-deviations.md`, before filing a finding.
-- `html-previews.md` — Malin reads pictures, not code: a new or rebuilt screen starts with
-  an ASCII sketch in the plan and variants she can react to, before any code is written.
-- `tmdb.md` — shared `TMDB_STALE` cache keys, rate-limit/AbortSignal, API conventions,
-  provider-id normalization.
-- `data-model.md` — full Firestore collection tree, the GDPR export/delete helper contract,
-  the WatchStatus + TV sub-state schema (incl. migration), Auth setup.
-- `deployment.md` — build pipeline, byggtids-TMDB SEO pre-rendering (cache +
-  timeout protections), CI workflow roles.
-- `routing.md` — static-export catch-all dispatch for dynamic routes; what breaks if you
-  add a route without updating both the dispatcher and the Firebase rewrite.
-- `code-style.md`, `lessons-digest.md` — **always-on**, and that is a property of the files
-  themselves (they carry no `paths:` block at all), not something to infer from an empty
-  one: doc-taxonomy + test-extraction convention, and the running lessons digest.
-- `lessons-digest-delivery.md`, `lessons-digest-testing.md` — the lessons that only bind
-  during sprint/review-gate work or while writing tests.
 
 Non-rules docs (read on demand, not trigger-loaded): `docs/data-export-format.md` (GDPR
 export JSON schema), `docs/data-retention-policy.md` (deletion/anonymization),
@@ -157,9 +119,7 @@ cache).
 
 ## Workflow map freshness
 
-`docs/workflow-map.html` (interactive, JSON-driven) documents the PWA/Firebase flows.
-Deploy fails if a referenced path stops existing OR if any entry in `docs/workflow-map-universe.json` (functions/routes) loses flow coverage (`node scripts/check-workflow-map.mjs`) — a new function or route requires a map flow.
-A PostToolUse hook stamps `.claude/state/workflow-map-stale.json` when mapped code is edited.
-**If that flag exists:** re-trace ONLY the flows whose nodes match the flag's `triggers`,
-update the map's `<script id="data">` JSON (nothing else), run the linter, delete the flag,
-commit the map. Don't rebuild the map; don't ignore the flag.
+Editing mapped code makes a hook write `.claude/state/workflow-map-stale.json`, silently. If that
+file exists, update only the affected flows in `docs/workflow-map.html`; the procedure is in the
+header of `.claude/hooks/freshness.mjs`. Commit the map too. A new function or route needs a flow,
+or the deploy fails.
