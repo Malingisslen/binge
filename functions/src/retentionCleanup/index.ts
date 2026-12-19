@@ -1,7 +1,7 @@
 /**
  * Scheduled retention cleanup (BIN-65).
  *
- * onSchedule('every 24 hours', europe-west1). Deletes data past the thresholds
+ * Runs as a task of dailyDispatch (../scheduler). Deletes data past the thresholds
  * in docs/data-retention-policy.md so it doesn't accumulate forever — growing
  * Firestore storage + read cost on the 25 SEK/mån cap, and holding data longer
  * than the policy allows:
@@ -90,7 +90,6 @@
  */
 
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
 import type { Query } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
@@ -99,12 +98,10 @@ import { handoverEstimate, type CategoryFindings } from './fieldOwned';
 import { isEmptyExcept } from '../groupHandover/logic';
 import { planSweptMemberGroupErasure, runGroupHandover, runSweptMemberGroupErasure } from '../groupHandover/runHandover';
 import { adminHandoverIo, adminLeaverIo } from '../groupHandover/adminIo';
-import { defineSecret } from 'firebase-functions/params';
 import { sendAdminSystemNotification } from '../util/notifyOnce';
 import { applicationDefault } from 'firebase-admin/app';
 import {
   BACKUP_CHECK_TIMEOUT_MS,
-  RETENTION_TIMEOUT_SECONDS,
   RUN_HEALTH_DOC_PATH,
   backupReadFromResponse,
   backupsListUrl,
@@ -114,8 +111,6 @@ import {
   type RunHealthRecord,
 } from './runHealth';
 
-// BIN-1317: the recipient of the run's own failure alert, as in streamingOffers.
-const ADMIN_UID = defineSecret('ADMIN_UID');
 
 /** Firestore's per-commit write ceiling is 500; leave headroom like the client. */
 const BATCH_SIZE = 450;
@@ -464,40 +459,31 @@ async function readBackups(): Promise<BackupRead> {
  * BIN-1317: the schedule wrapper also watches the run. The order of the steps and
  * every decision are in `runWatched` (./runHealth.ts); this supplies the ports.
  */
-export const retentionCleanup = onSchedule(
-  {
-    schedule: 'every 24 hours',
-    region: 'europe-west1',
-    timeoutSeconds: RETENTION_TIMEOUT_SECONDS,
-    memory: '512MiB',
-    secrets: [ADMIN_UID],
-  },
-  async () => {
-    const healthRef = getFirestore().doc(RUN_HEALTH_DOC_PATH);
-    await runWatched({
-      now: () => Date.now(),
-      readHealth: async () => ((await healthRef.get()).data() as RunHealthRecord | undefined) ?? null,
-      writeHealth: async (patch) => {
-        await healthRef.set(patch, { merge: true });
-      },
-      notify: sendAdminSystemNotification,
-      readBackups,
-      sweep: async (tap) => {
-        await runRetentionCleanup({
-          ...adminIo,
-          log: {
-            info: (message, data) => {
-              logger.info(message, data);
-              tap.onInfo(message);
-            },
-            error: (message, data) => {
-              tap.onError(message);
-              logger.error(message, data);
-            },
+export async function runScheduledRetentionCleanup(): Promise<void> {
+  const healthRef = getFirestore().doc(RUN_HEALTH_DOC_PATH);
+  await runWatched({
+    now: () => Date.now(),
+    readHealth: async () => ((await healthRef.get()).data() as RunHealthRecord | undefined) ?? null,
+    writeHealth: async (patch) => {
+      await healthRef.set(patch, { merge: true });
+    },
+    notify: sendAdminSystemNotification,
+    readBackups,
+    sweep: async (tap) => {
+      await runRetentionCleanup({
+        ...adminIo,
+        log: {
+          info: (message, data) => {
+            logger.info(message, data);
+            tap.onInfo(message);
           },
-        });
-      },
-      logError: (message, data) => logger.error(message, data),
-    });
-  },
-);
+          error: (message, data) => {
+            tap.onError(message);
+            logger.error(message, data);
+          },
+        },
+      });
+    },
+    logError: (message, data) => logger.error(message, data),
+  });
+}

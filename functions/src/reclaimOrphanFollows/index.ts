@@ -32,7 +32,6 @@
  */
 
 import { getFirestore } from 'firebase-admin/firestore';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
 import type { DocumentReference, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { isReclaimableOrphan, parseFollowedAt, type FollowKind, type FollowRef } from './logic';
@@ -129,40 +128,37 @@ async function deleteInBatches(refs: DocumentReference[]): Promise<number> {
   return deleted;
 }
 
-export const reclaimOrphanFollows = onSchedule(
-  { schedule: 'every 168 hours', region: 'europe-west1', timeoutSeconds: 300, memory: '512MiB' },
-  async () => {
-    // Grace cutoff is anchored to the run start, before any reads, so follows
-    // created during the sweep are always newer than it (BIN-50 #1).
-    const cutoffMs = Date.now() - GRACE_MS;
+export async function runReclaimOrphanFollows(): Promise<void> {
+  // Grace cutoff is anchored to the run start, before any reads, so follows
+  // created during the sweep are always newer than it (BIN-50 #1).
+  const cutoffMs = Date.now() - GRACE_MS;
 
-    let aliveUids: Set<string>;
-    try {
-      aliveUids = await readAliveUids();
-    } catch (err) {
-      logger.error('reclaimOrphanFollows: users scan failed', err);
-      return;
-    }
+  let aliveUids: Set<string>;
+  try {
+    aliveUids = await readAliveUids();
+  } catch (err) {
+    logger.error('reclaimOrphanFollows: users scan failed', err);
+    return;
+  }
 
-    const [followingOrphans, followersOrphans] = await Promise.all([
-      collectOrphans('following', aliveUids, cutoffMs).catch((err) => {
-        logger.error('reclaimOrphanFollows: following scan failed', err);
-        return [] as DocumentReference[];
-      }),
-      collectOrphans('followers', aliveUids, cutoffMs).catch((err) => {
-        logger.error('reclaimOrphanFollows: followers scan failed', err);
-        return [] as DocumentReference[];
-      }),
-    ]);
+  const [followingOrphans, followersOrphans] = await Promise.all([
+    collectOrphans('following', aliveUids, cutoffMs).catch((err) => {
+      logger.error('reclaimOrphanFollows: following scan failed', err);
+      return [] as DocumentReference[];
+    }),
+    collectOrphans('followers', aliveUids, cutoffMs).catch((err) => {
+      logger.error('reclaimOrphanFollows: followers scan failed', err);
+      return [] as DocumentReference[];
+    }),
+  ]);
 
-    const orphans = [...followingOrphans, ...followersOrphans];
-    const deleted = await deleteInBatches(orphans);
+  const orphans = [...followingOrphans, ...followersOrphans];
+  const deleted = await deleteInBatches(orphans);
 
-    logger.info('reclaimOrphanFollows done', {
-      aliveUsers: aliveUids.size,
-      followingOrphans: followingOrphans.length,
-      followersOrphans: followersOrphans.length,
-      deleted,
-    });
-  },
-);
+  logger.info('reclaimOrphanFollows done', {
+    aliveUsers: aliveUids.size,
+    followingOrphans: followingOrphans.length,
+    followersOrphans: followersOrphans.length,
+    deleted,
+  });
+}

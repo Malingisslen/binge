@@ -15,16 +15,13 @@
  */
 
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
-import { defineSecret } from 'firebase-functions/params';
 import { sendPushToUser } from '../push';
 import { readFollowedSeries } from '../shared/followedSeries';
 import type { WatchlistLite } from '../episodeNotify/logic';
 import { fetchTvReturnInfo } from './tmdb';
 import { isCaughtUp, shouldNotifyReturn } from './logic';
 
-const TMDB_API_KEY = defineSecret('TMDB_API_KEY');
 
 // Returns the last observed next-episode id + whether the marker doc exists.
 // exists=false → first observation of this show → baseline (no notify).
@@ -92,19 +89,16 @@ async function processShow(tmdbId: number, items: WatchlistLite[]): Promise<numb
   return notified;
 }
 
-export const showReturnNotify = onSchedule(
-  { schedule: 'every 24 hours', region: 'europe-west1', timeoutSeconds: 300, memory: '512MiB', secrets: [TMDB_API_KEY] },
-  async () => {
-    let series: WatchlistLite[] = [];
-    try { series = await readFollowedSeries(); }
-    catch (err) { logger.error('returnNotify: watchlist scan failed', err); return; }
-    const byShow = new Map<number, WatchlistLite[]>();
-    for (const it of series) { const arr = byShow.get(it.tmdbId); if (arr) arr.push(it); else byShow.set(it.tmdbId, [it]); }
-    let totalNotified = 0;
-    for (const [tmdbId, items] of byShow) {
-      try { totalNotified += await processShow(tmdbId, items); }
-      catch (err) { logger.error(`returnNotify: show ${tmdbId} failed`, err); }
-    }
-    logger.info('returnNotify done', { followedTvDocs: series.length, uniqueShows: byShow.size, notified: totalNotified });
-  },
-);
+export async function runShowReturnNotify(): Promise<void> {
+  let series: WatchlistLite[] = [];
+  try { series = await readFollowedSeries(); }
+  catch (err) { logger.error('returnNotify: watchlist scan failed', err); return; }
+  const byShow = new Map<number, WatchlistLite[]>();
+  for (const it of series) { const arr = byShow.get(it.tmdbId); if (arr) arr.push(it); else byShow.set(it.tmdbId, [it]); }
+  let totalNotified = 0;
+  for (const [tmdbId, items] of byShow) {
+    try { totalNotified += await processShow(tmdbId, items); }
+    catch (err) { logger.error(`returnNotify: show ${tmdbId} failed`, err); }
+  }
+  logger.info('returnNotify done', { followedTvDocs: series.length, uniqueShows: byShow.size, notified: totalNotified });
+}

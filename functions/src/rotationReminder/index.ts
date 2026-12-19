@@ -19,7 +19,6 @@
  */
 
 import { getFirestore, FieldValue, type Firestore } from 'firebase-admin/firestore';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
 import { sendPushToUser } from '../push';
 import { dueRotationEvents, type RotationScheduleItem } from './logic';
@@ -124,62 +123,59 @@ function parseSchedule(raw: unknown): RotationScheduleItem[] {
   return out;
 }
 
-export const rotationReminderNotify = onSchedule(
-  { schedule: 'every 24 hours', region: 'europe-west1', timeoutSeconds: 300, memory: '256MiB' },
-  async () => {
-    const db = getFirestore();
-    const today = stockholmDayId();
+export async function runRotationReminderNotify(): Promise<void> {
+  const db = getFirestore();
+  const today = stockholmDayId();
 
+  try {
+    await runPauseReminders(db, today);
+  } catch (err) {
+    logger.error('rotationReminderNotify: pause reminder query failed', err);
+  }
+
+  let snap;
+  try {
+    snap = await db.collection('users').where('notificationSettings.rotationReminders', '==', true).get();
+  } catch (err) {
+    logger.error('rotationReminderNotify: user query failed', err);
+    return;
+  }
+
+  let totalNotified = 0;
+  for (const doc of snap.docs) {
     try {
-      await runPauseReminders(db, today);
-    } catch (err) {
-      logger.error('rotationReminderNotify: pause reminder query failed', err);
-    }
+      const data = doc.data();
+      const pushEnabled = (data.notificationSettings as { pushEnabled?: boolean } | undefined)?.pushEnabled === true;
+      const schedule = parseSchedule(data.rotationSchedule);
+      const due = dueRotationEvents(schedule, today);
+      for (const ev of due) {
+        const markerId = `${doc.id}_${ev.providerId}_${ev.kind}_${ev.date}`;
+        const markerRef = db.collection('rotationReminderState').doc(markerId);
+        if ((await markerRef.get()).exists) continue; // already reminded
 
-    let snap;
-    try {
-      snap = await db.collection('users').where('notificationSettings.rotationReminders', '==', true).get();
-    } catch (err) {
-      logger.error('rotationReminderNotify: user query failed', err);
-      return;
-    }
-
-    let totalNotified = 0;
-    for (const doc of snap.docs) {
-      try {
-        const data = doc.data();
-        const pushEnabled = (data.notificationSettings as { pushEnabled?: boolean } | undefined)?.pushEnabled === true;
-        const schedule = parseSchedule(data.rotationSchedule);
-        const due = dueRotationEvents(schedule, today);
-        for (const ev of due) {
-          const markerId = `${doc.id}_${ev.providerId}_${ev.kind}_${ev.date}`;
-          const markerRef = db.collection('rotationReminderState').doc(markerId);
-          if ((await markerRef.get()).exists) continue; // already reminded
-
-          const isCancel = ev.kind === 'cancel';
-          // BIN-1442: the name comes from the server's list when it knows the
-          // service; the client-written shortName is only the fallback.
-          const name = PROVIDER_NAMES[ev.providerId] ?? ev.shortName;
-          const title = isCancel ? 'Dags att rotera' : 'Värt det igen';
-          const body = isCancel
-            ? `Dags att pausa ${name} — inget du följer sänds just nu`
-            : `${name} är värt det igen — nytt att följa`;
-          // BIN-1442: a bell card as well as the push (a `system` card needs no
-          // title id), so the reminder reaches someone without push turned on.
-          await createInboxCard(db, doc.id, `rotation-${ev.providerId}-${ev.kind}-${ev.date}`, { title, body });
-          await sendPushToUser(doc.id, {
-            title,
-            body,
-            actionUrl: '/savings/',
-            tag: `rotation-${ev.providerId}`,
-          }, { pushEnabled });
-          await markerRef.set({ uid: doc.id, notifiedAt: FieldValue.serverTimestamp() }, { merge: true });
-          totalNotified += 1;
-        }
-      } catch (err) {
-        logger.error(`rotationReminderNotify: user ${doc.id} failed`, err);
+        const isCancel = ev.kind === 'cancel';
+        // BIN-1442: the name comes from the server's list when it knows the
+        // service; the client-written shortName is only the fallback.
+        const name = PROVIDER_NAMES[ev.providerId] ?? ev.shortName;
+        const title = isCancel ? 'Dags att rotera' : 'Värt det igen';
+        const body = isCancel
+          ? `Dags att pausa ${name} — inget du följer sänds just nu`
+          : `${name} är värt det igen — nytt att följa`;
+        // BIN-1442: a bell card as well as the push (a `system` card needs no
+        // title id), so the reminder reaches someone without push turned on.
+        await createInboxCard(db, doc.id, `rotation-${ev.providerId}-${ev.kind}-${ev.date}`, { title, body });
+        await sendPushToUser(doc.id, {
+          title,
+          body,
+          actionUrl: '/savings/',
+          tag: `rotation-${ev.providerId}`,
+        }, { pushEnabled });
+        await markerRef.set({ uid: doc.id, notifiedAt: FieldValue.serverTimestamp() }, { merge: true });
+        totalNotified += 1;
       }
+    } catch (err) {
+      logger.error(`rotationReminderNotify: user ${doc.id} failed`, err);
     }
-    logger.info('rotationReminderNotify done', { optedInUsers: snap.size, notified: totalNotified });
-  },
-);
+  }
+  logger.info('rotationReminderNotify done', { optedInUsers: snap.size, notified: totalNotified });
+}

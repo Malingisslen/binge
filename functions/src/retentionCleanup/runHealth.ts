@@ -27,7 +27,7 @@
  * docs/RUNBOOK.md §5d.
  */
 
-/** The function's `timeoutSeconds`, shared with ./index.ts so the two cannot drift. */
+/** How long a started run still counts as in progress before it is read as dead. */
 export const RETENTION_TIMEOUT_SECONDS = 300;
 
 /**
@@ -41,7 +41,7 @@ export const DONE_LINE = 'retentionCleanup done';
  * How long after `lastStartedAt` a missing `lastDoneAt` is still a run in
  * progress rather than a dead one. Cloud Scheduler delivers at least once, so a
  * duplicate invocation can start while the first is still sweeping; it must not
- * report its sibling as dead. The timeout plus margin.
+ * report its sibling as dead.
  */
 export const RUN_IN_PROGRESS_GRACE_MS = RETENTION_TIMEOUT_SECONDS * 1000 + 5 * 60 * 1000;
 

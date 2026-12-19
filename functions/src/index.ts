@@ -193,7 +193,6 @@ export { onSessionInviteCreate } from './sessionInvitePush';
 // ── Insikter (intern analys-dashboard) ───────────────────────────────────────
 // rollupInsights: schemalagd Firestore-aggregering → insights/daily.
 // apiInsights: HTTP-endpoint bakom /api/insights (eventStats-summor).
-export { rollupInsights } from './insights/rollup';
 export { apiInsights } from './insights/api';
 
 // ── Episod-release (B4, BIN-1475) ────────────────────────────────────────────
@@ -201,21 +200,18 @@ export { apiInsights } from './insights/api';
 // ikapp på en serie när TMDB rapporterar ett nytt aireat avsnitt.
 // episodeMorningDigest: 08:00 → ETT kort + EN push per användare ur kön.
 export { episodeReleaseNotify } from './episodeNotify';
-export { episodeMorningDigest } from './episodeDigest';
 
 // ── "Serien är tillbaka"-push (BIN-188) ──────────────────────────────────────
 // showReturnNotify: daglig collectionGroup-scan (TV i 'mina') → fetchar TMDB
 // next_episode_to_air per unik serie → push:ar followers som var 'ikapp'/
 // 'avslutad' (ikapp) när en SÄSONGSPREMIÄR (avsnitt 1) annonseras. Deduppas mot
 // returnNotifyState/{tmdbId}. Lite queries; Admin SDK → ingen rules-ändring.
-export { showReturnNotify } from './returnNotify';
 
 // ── "Tillgänglig på dina tjänster"-push (BIN-60) ─────────────────────────────
 // availableNotify: daglig collectionGroup-scan (vill_se + mina) → fetchar SE
 // flatrate per unik titel, diffar mot availableNotifyState-markör, push:ar
 // followers när en titel dyker upp på en tjänst de HAR (availableOnMyServices
 // + pushEnabled). Första observationen = baseline (ingen first-run-blast).
-export { availableNotify } from './availableNotify';
 
 // ── Community ratings (BIN-104) ──────────────────────────────────────────────
 // communityRatingMaintain: onWrite-trigger på watchlist → underhåller per-titel-
@@ -231,7 +227,6 @@ export { communityRatingMaintain } from './communityRatings';
 // reclaimOrphanFollows: veckovis collectionGroup-scan → raderar following/
 // followers-docs som pekar på ett raderat konto (inbound-follows som
 // deleteAccount inte får röra, ägda av följaren per firestore.rules).
-export { reclaimOrphanFollows } from './reclaimOrphanFollows';
 
 // ── Retention cleanup (BIN-65) ───────────────────────────────────────────────
 // retentionCleanup: daglig scan. Vilka svep den kör, i vilken ordning, står i
@@ -239,7 +234,6 @@ export { reclaimOrphanFollows } from './reclaimOrphanFollows';
 // inaktuellt två gånger, och en tredje siffra hade gått samma väg.
 // Trösklar från docs/data-retention-policy.md. Bounded/paginerad (BIN-50-mönster).
 // Orkestreringen ligger bakom en injicerad port sedan BIN-727 (runCleanup.ts).
-export { retentionCleanup } from './retentionCleanup';
 
 // ── Report submit (BIN-49) ───────────────────────────────────────────────────
 // submitReport: callable som ersätter klient-writeBatch + rules-throttle (BIN-25,
@@ -311,14 +305,12 @@ export { logRecapMiss } from './recapCoverage';
 // streamingOffers/{mediaType}_{tmdbId} + streamingHealth/current. Admin-notif vid
 // warn/critical. (Doc-id:t var bare `{tmdbId}` FÖRE BIN-523; kvarvarande gamla dokument
 // flyttas av runIdBackfill, BIN-565.)
-export { streamingOffersRefresh } from './streamingOffers';
 
 // ── Cineasterna catalog sync ──────────────────────────────────────────────────
 // cineasternaCatalogSync: veckovis schemalagd hämtning av Cineasterna-katalogen
 // (swedens filmmaker-on-demand-tjänst) → imdb→tmdb-matchning med cache
 // (cineasternaCatalog/imdbMap) → skriver cineasternaCatalog/current. Rot-guard
 // vägrar skriva om titlar sjunker >50 % (API-haveri) — admin-notif + bevara gammal katalog.
-export { cineasternaCatalogSync } from './cineasterna';
 
 // ── Prisras-push (BIN-180) ───────────────────────────────────────────────────
 // priceDropNotify: daglig scan av film i 'vill_se' → läser delad priceHistory/
@@ -326,7 +318,6 @@ export { cineasternaCatalogSync } from './cineasterna';
 // opt-in:at (notificationSettings.priceDrops + pushEnabled). Deduppas mot
 // priceDropNotifyState/{tmdbId}.lastNotifiedDropAt. Inga TMDB-anrop (läser bara
 // redan fångad prishistorik). Admin SDK → ingen rules-ändring.
-export { priceDropNotify } from './priceDropNotify';
 
 // ── Rotationspåminnelse-push (BIN-181) ───────────────────────────────────────
 // rotationReminderNotify: daglig query av users med opt-in
@@ -335,7 +326,6 @@ export { priceDropNotify } from './priceDropNotify';
 // som förfaller inom ~1 dygn. Deduppas mot rotationReminderState/{uid}_{pid}_
 // {kind}_{date}. Indexerad equality-query (bara opt-in-användare). Admin SDK →
 // ingen rules-ändring (rotationSchedule + flaggan är owner-skrivbara user-fält).
-export { rotationReminderNotify } from './rotationReminder';
 
 // ── Prisvakt-push (BIN-1444, paket L) ────────────────────────────────────────
 // priceChangeNotify: daglig hämtning av sajtens /prisandringar.json (byggd ur
@@ -343,7 +333,6 @@ export { rotationReminderNotify } from './rotationReminder';
 // med opt-in (notificationSettings.priceChanges) vars tjänst+nivå matchar.
 // Deduppas per prisändring mot priceChangeNotifyState/{key} (ingen uid). Admin
 // SDK → ingen rules-ändring.
-export { priceChangeNotify } from './priceChangeNotify';
 
 // ── Veckodigest "lämnar snart + nytt på dina tjänster" (BIN-163) ─────────────
 // weeklyDigestNotify: veckovis (mån 09:00 Europe/Stockholm) query av users med
@@ -352,13 +341,11 @@ export { priceChangeNotify } from './priceChangeNotify';
 // veckans provider_available-arrivals (summerar det availableNotify redan
 // pushat) → ETT push + EN inbox-kort (kind 'weekly_digest'). Deduppas mot
 // weeklyDigestState/{uid}.lastSentDate. Inga TMDB-anrop (rena Firestore-läsningar).
-export { weeklyDigestNotify } from './weeklyDigest';
 
 // monthlyBillNotify: den 1:a varje månad 09:00 Europe/Stockholm. Ett klockkort
 // "Din streaming i <månad>" till den som hade en betald tjänst och bockade av något
 // förra månaden (BIN-1449). Bara klockan, ingen push. Kortets id är
 // monthly-bill-<yyyy-mm>, skrivet med create(), så en omkörning dubblar inget.
-export { monthlyBillNotify } from './monthlyBillNotify';
 
 // ── TMDB ToS-svep (BIN-402) ──────────────────────────────────────────────────
 // tmdbFieldsSweep: månadsvis collectionGroup-scan av ALLA watchlist-docs →
@@ -371,7 +358,6 @@ export { monthlyBillNotify } from './monthlyBillNotify';
 // resumerbar + budget-tak + audit-record. KRÄVER firestore.rules-ändringen
 // (tmdbFieldsRefreshedAt i watchlist-hasOnly) — inte för sweepens egen Admin-
 // SDK-write utan för att klientens efterföljande merge-writes ska passera hasOnly.
-export { tmdbFieldsSweep } from './tmdbTosSweep';
 
 // ── "Vad försvinner"-rollup (BIN-178 SEO) ────────────────────────────────────
 // leavingRollup: var 96:e timme (CADENCE_HOURS i leavingRollup/config.ts) frågar
@@ -395,9 +381,14 @@ export { tmdbFieldsSweep } from './tmdbTosSweep';
 // (tasks/lessons.md, 2026-08-17) — och första försöket att skriva DEN HÄR
 // rättelsen påstod "nämner kollektionen inte en enda gång", vilket grep
 // omedelbart motbevisade. Att nämna och att läsa är inte samma sak.
-export { leavingRollup } from './leavingRollup';
 
 // BIN-1471: kodinloggning för TV-appen. TV-principalen och reglerna: se tvPair/index.ts.
 export { tvPairStart, tvPairApprove, tvPairPoll } from './tvPair';
 export { tvDeviceDeleted, tvOwnerDeleted } from './tvPair/cleanup';
 export { tvOverview } from './tvOverview';
+
+// ── Schemalagda jobb ─────────────────────────────────────────────────────────
+// Cloud Scheduler tar betalt per jobb efter de första, så alla schemalagda uppgifter
+// utom episodeReleaseNotify körs av dessa två (./scheduler). Kommentarerna ovan om
+// "daglig" eller "veckovis" skanning beskriver uppgiften, inte en egen funktion.
+export { dailyDispatch, periodicDispatch } from './scheduler';

@@ -27,7 +27,6 @@
 
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { resolveTmdbId } from '../shared/mediaTypeDocId';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
 import { stockholmDayId } from '../util/dayId';
 import {
@@ -186,32 +185,29 @@ async function processUser(uid: string, data: FirebaseFirestore.DocumentData, no
   return true;
 }
 
-export const weeklyDigestNotify = onSchedule(
-  { schedule: 'every monday 09:00', timeZone: 'Europe/Stockholm', region: 'europe-west1', timeoutSeconds: 540, memory: '256MiB' },
-  async () => {
-    const db = getFirestore();
-    const nowMs = Date.now();
-    // BIN-350: Stockholm day-id for the once-per-day dedup bucket. The job already
-    // fires at 09:00 Europe/Stockholm (UTC date == Stockholm date at that hour), so
-    // this is a consistency alignment with the shared helper, not a behavior change.
-    const runDate = stockholmDayId(new Date(nowMs));
+export async function runWeeklyDigestNotify(): Promise<void> {
+  const db = getFirestore();
+  const nowMs = Date.now();
+  // BIN-350: Stockholm day-id for the once-per-day dedup bucket. The job already
+  // fires at 09:00 Europe/Stockholm (UTC date == Stockholm date at that hour), so
+  // this is a consistency alignment with the shared helper, not a behavior change.
+  const runDate = stockholmDayId(new Date(nowMs));
 
-    let snap;
+  let snap;
+  try {
+    snap = await db.collection('users').where('notificationSettings.weeklyDigest', '==', true).get();
+  } catch (err) {
+    logger.error('weeklyDigestNotify: user query failed', err);
+    return;
+  }
+
+  let sent = 0;
+  for (const doc of snap.docs) {
     try {
-      snap = await db.collection('users').where('notificationSettings.weeklyDigest', '==', true).get();
+      if (await processUser(doc.id, doc.data(), nowMs, runDate)) sent += 1;
     } catch (err) {
-      logger.error('weeklyDigestNotify: user query failed', err);
-      return;
+      logger.error(`weeklyDigestNotify: user ${doc.id} failed`, err);
     }
-
-    let sent = 0;
-    for (const doc of snap.docs) {
-      try {
-        if (await processUser(doc.id, doc.data(), nowMs, runDate)) sent += 1;
-      } catch (err) {
-        logger.error(`weeklyDigestNotify: user ${doc.id} failed`, err);
-      }
-    }
-    logger.info('weeklyDigestNotify done', { optedInUsers: snap.size, sent });
-  },
-);
+  }
+  logger.info('weeklyDigestNotify done', { optedInUsers: snap.size, sent });
+}

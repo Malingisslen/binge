@@ -1,8 +1,6 @@
 // functions/src/streamingOffers/index.ts
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
-import { defineSecret } from 'firebase-functions/params';
 import { isIntentTitle, dedupeIntent, selectRefreshBatch, computeHealth, streamingOffersDocId, classifyRunOutcome, nextRunsWithoutSuccess } from './logic';
 import { fetchOffers, RATE_LIMITED, REQUEST_REJECTED } from './motn';
 import { cheapestRent, appendPricePoint, type PricePoint } from './priceHistory';
@@ -13,8 +11,6 @@ import { motnBillingCycleId } from '../util/dayId';
 import { applyThrottleObservation, notifyOnceForCycle, reserveMotnSlot, sendAdminSystemNotification } from '../util/notifyOnce';
 import type { IntentItem, ExistingOffer, Offer, WorkItem } from './types';
 
-const MOTN_API_KEY = defineSecret('MOTN_API_KEY');
-const ADMIN_UID = defineSecret('ADMIN_UID');
 
 // BIN-541 (2026-07-17): MOTN's real Basic plan is 500 requests/MONTH, hard limit
 // — BIN-320's "100/day" was never verified and was wrong on both period and
@@ -210,265 +206,262 @@ async function notifyAdminFeedDown(
 /** Cloud Scheduler is at-least-once; skip if we already ran within the last 20 hours. */
 const IDEMPOTENCY_WINDOW_MS = 20 * 60 * 60 * 1000; // 20h — safe margin below 24h schedule
 
-export const streamingOffersRefresh = onSchedule(
-  { schedule: 'every 24 hours', region: 'europe-west1', timeoutSeconds: 300, memory: '512MiB', secrets: [MOTN_API_KEY, ADMIN_UID] },
-  async () => {
-    const db = getFirestore();
-    const nowMs = Date.now();
+export async function runStreamingOffersRefresh(): Promise<void> {
+  const db = getFirestore();
+  const nowMs = Date.now();
 
-    // Idempotency guard: reject same-day Scheduler retries.
-    const healthSnap = await db.collection('streamingHealth').doc('current').get();
-    const lastRunAt = healthSnap.exists ? (healthSnap.get('lastRunAt') as number | undefined) : undefined;
-    if (lastRunAt !== undefined && nowMs - lastRunAt < IDEMPOTENCY_WINDOW_MS) {
-      logger.info('streamingOffersRefresh: skipping duplicate run (within 20h window)', { lastRunAt, nowMs });
-      return;
+  // Idempotency guard: reject same-day Scheduler retries.
+  const healthSnap = await db.collection('streamingHealth').doc('current').get();
+  const lastRunAt = healthSnap.exists ? (healthSnap.get('lastRunAt') as number | undefined) : undefined;
+  if (lastRunAt !== undefined && nowMs - lastRunAt < IDEMPOTENCY_WINDOW_MS) {
+    logger.info('streamingOffersRefresh: skipping duplicate run (within 20h window)', { lastRunAt, nowMs });
+    return;
+  }
+
+  // BIN-541: MOTN-quota counter keyed by the vendor's billing cycle (monthly,
+  // anchored to the subscription's start date — NOT a UTC calendar month, and
+  // NOT the Stockholm day-id askbinge uses). See motnBillingCycleId's doc
+  // comment for why the anchor is a working assumption, not a confirmed fact.
+  const motnCycle = motnBillingCycleId(new Date(nowMs));
+  const budgetRef = db.collection('motnBudget').doc(motnCycle);
+  const budgetSnap = await budgetRef.get();
+  const usedThisCycle = (budgetSnap.get('count') as number | undefined) ?? 0;
+  if (usedThisCycle >= STREAMING_HARD_CYCLE_CAP) {
+    logger.warn('streamingOffersRefresh: MOTN cycle cap already reached — skipping run', { motnCycle, usedThisCycle });
+    await notifyOnceForCycle(budgetRef, notifyAdminStreamingStale);
+    // BIN-565: this return ALSO skips the id migration at the end of the handler, even
+    // though that migration spends no MOTN call at all. An unforced coupling, kept
+    // deliberately rather than by oversight: a cycle-capped day means the vendor budget
+    // is exhausted, which is the one situation where the least code should run, and the
+    // migration is self-terminating with no deadline. It simply resumes when the cycle
+    // rolls over. Moving the migration above this check is the fix if it ever matters.
+    //
+    // "Rare" was measured only against ordinary spend (9/day × 31 = 279 ≤ 300). It is
+    // NOT rare on the failure path: `applyThrottleObservation` → `reserveThrottleSignal`
+    // burns `count` to the cap on two consecutive 429 runs, which makes this branch true
+    // for the REST of the billing cycle — up to ~31 days of early returns, every one
+    // skipping the migration too. Still acceptable, for the same reason: a month where
+    // the vendor is throttling us is not a month to run extra writes. Priced here rather
+    // than left as an unmeasured word (integration review, 2026-08-17).
+    return;
+  }
+
+  const workSet = await readWorkSet();
+  const { existing, scanned } = await readExisting();
+
+  const batch = selectRefreshBatch(workSet, existing, nowMs, PER_RUN_SELECT);
+
+  // BIN-545: the batch carries (tmdbId, mediaType) pairs. It used to be bare
+  // ids resolved through a tmdbId-keyed Map, which re-collapsed movie N and
+  // TV N right after dedupeIntent had been fixed to keep them apart.
+  let written = 0;
+  let sawRateLimited = false;
+  let sawClean = false; // at least one real (non-429, non-null) vendor response this run
+  let sawRejected = false; // the vendor refused the request we built (BIN-856)
+  // BIN-856: vendor calls actually SPENT, which is not the same as batch.length
+  // now that a rejected request breaks the loop early. This is the number that
+  // matters against the monthly cap, so it's the number the closing log reports.
+  let attempted = 0;
+  for (const { tmdbId, mediaType } of batch) {
+    // Reserve a MOTN slot for this billing cycle BEFORE spending the call (a
+    // crash + Scheduler retry can't overshoot the cap). Never refunded on
+    // failure — the vendor counts the request, not the success.
+    const granted = await reserveMotnSlot(budgetRef, STREAMING_HARD_CYCLE_CAP);
+    if (!granted) {
+      logger.warn('streamingOffersRefresh: MOTN cycle cap reached mid-run — stopping', { motnCycle });
+      break;
     }
-
-    // BIN-541: MOTN-quota counter keyed by the vendor's billing cycle (monthly,
-    // anchored to the subscription's start date — NOT a UTC calendar month, and
-    // NOT the Stockholm day-id askbinge uses). See motnBillingCycleId's doc
-    // comment for why the anchor is a working assumption, not a confirmed fact.
-    const motnCycle = motnBillingCycleId(new Date(nowMs));
-    const budgetRef = db.collection('motnBudget').doc(motnCycle);
-    const budgetSnap = await budgetRef.get();
-    const usedThisCycle = (budgetSnap.get('count') as number | undefined) ?? 0;
-    if (usedThisCycle >= STREAMING_HARD_CYCLE_CAP) {
-      logger.warn('streamingOffersRefresh: MOTN cycle cap already reached — skipping run', { motnCycle, usedThisCycle });
-      await notifyOnceForCycle(budgetRef, notifyAdminStreamingStale);
-      // BIN-565: this return ALSO skips the id migration at the end of the handler, even
-      // though that migration spends no MOTN call at all. An unforced coupling, kept
-      // deliberately rather than by oversight: a cycle-capped day means the vendor budget
-      // is exhausted, which is the one situation where the least code should run, and the
-      // migration is self-terminating with no deadline. It simply resumes when the cycle
-      // rolls over. Moving the migration above this check is the fix if it ever matters.
-      //
-      // "Rare" was measured only against ordinary spend (9/day × 31 = 279 ≤ 300). It is
-      // NOT rare on the failure path: `applyThrottleObservation` → `reserveThrottleSignal`
-      // burns `count` to the cap on two consecutive 429 runs, which makes this branch true
-      // for the REST of the billing cycle — up to ~31 days of early returns, every one
-      // skipping the migration too. Still acceptable, for the same reason: a month where
-      // the vendor is throttling us is not a month to run extra writes. Priced here rather
-      // than left as an unmeasured word (integration review, 2026-08-17).
-      return;
+    attempted += 1;
+    const result = await fetchOffers(tmdbId, mediaType);
+    if (result === RATE_LIMITED) {
+      // 429: could be the real monthly quota gone, or a transient trip of the
+      // vendor's separate hourly rate limit. Don't burn the bucket here —
+      // reserveThrottleSignal below only confirms exhaustion (and burns to
+      // the cap) once a SECOND run in a row also sees a 429.
+      sawRateLimited = true;
+      logger.warn('streamingOffersRefresh: MOTN 429 — stopping this run (confirms after a repeat)', { motnCycle });
+      break;
     }
-
-    const workSet = await readWorkSet();
-    const { existing, scanned } = await readExisting();
-
-    const batch = selectRefreshBatch(workSet, existing, nowMs, PER_RUN_SELECT);
-
-    // BIN-545: the batch carries (tmdbId, mediaType) pairs. It used to be bare
-    // ids resolved through a tmdbId-keyed Map, which re-collapsed movie N and
-    // TV N right after dedupeIntent had been fixed to keep them apart.
-    let written = 0;
-    let sawRateLimited = false;
-    let sawClean = false; // at least one real (non-429, non-null) vendor response this run
-    let sawRejected = false; // the vendor refused the request we built (BIN-856)
-    // BIN-856: vendor calls actually SPENT, which is not the same as batch.length
-    // now that a rejected request breaks the loop early. This is the number that
-    // matters against the monthly cap, so it's the number the closing log reports.
-    let attempted = 0;
-    for (const { tmdbId, mediaType } of batch) {
-      // Reserve a MOTN slot for this billing cycle BEFORE spending the call (a
-      // crash + Scheduler retry can't overshoot the cap). Never refunded on
-      // failure — the vendor counts the request, not the success.
-      const granted = await reserveMotnSlot(budgetRef, STREAMING_HARD_CYCLE_CAP);
-      if (!granted) {
-        logger.warn('streamingOffersRefresh: MOTN cycle cap reached mid-run — stopping', { motnCycle });
-        break;
-      }
-      attempted += 1;
-      const result = await fetchOffers(tmdbId, mediaType);
-      if (result === RATE_LIMITED) {
-        // 429: could be the real monthly quota gone, or a transient trip of the
-        // vendor's separate hourly rate limit. Don't burn the bucket here —
-        // reserveThrottleSignal below only confirms exhaustion (and burns to
-        // the cap) once a SECOND run in a row also sees a 429.
-        sawRateLimited = true;
-        logger.warn('streamingOffersRefresh: MOTN 429 — stopping this run (confirms after a repeat)', { motnCycle });
-        break;
-      }
-      // BIN-856: the vendor rejected the request we BUILT (4xx that isn't 404
-      // or 429 — see classifyStatus). That's our defect, not this title's, so
-      // every remaining title in the batch would fail identically while each
-      // one still consumes a reserved vendor slot. Stop immediately: the
-      // `output_language=sv` build spent 198 of the 300-call monthly cap this
-      // way, nine identical 400s a day, because a rejected request was
-      // indistinguishable from an ordinary per-title miss.
-      if (result === REQUEST_REJECTED) {
-        sawRejected = true;
-        logger.error('streamingOffersRefresh: MOTN rejected our request — stopping run to stop burning vendor quota', { motnCycle, attempted });
-        break;
-      }
-      if (result === null) continue; // per-title failure -> retry next run
-      sawClean = true;
-      const offers = result;
-      await db.collection('streamingOffers').doc(streamingOffersDocId(mediaType, tmdbId)).set({
-        tmdbId, mediaType, offers, checkedAt: nowMs, source: 'motn',
-      });
-      written += 1;
-
-      // The namespaced doc now supersedes the legacy bare-id one, so retire it.
-      //
-      // BIN-565 (2026-08-17) made this a fast path rather than the only path. Its old
-      // justification — "without this, readExisting's scan carries ~2 rows per title
-      // FOREVER" — stopped being true the moment runIdBackfill shipped: that pass retires
-      // the same doc later in this SAME invocation, through its already-exists branch.
-      // Kept because retiring it here saves the migration a round trip, and because a
-      // refresh that just wrote fresh data is the best-informed place to drop the stale
-      // twin. Corrected rather than left standing: a stale reason on a live code path is
-      // what the integration review caught one file over, in logic.ts, this same commit.
-      //
-      // Gated on the legacy doc's own mediaType:
-      // a movie and a show sharing a tmdbId want the SAME bare doc, and deleting
-      // one unconditionally would destroy the sibling's only data path.
-      const legacyRef = db.collection('streamingOffers').doc(String(tmdbId));
-      const legacySnap = await legacyRef.get();
-      if (legacySnap.exists && legacySnap.get('mediaType') === mediaType) {
-        await legacyRef.delete();
-      }
-
-      // BIN-180: capture cheapest-rent price history (shared, global, write-on-
-      // change). Builds the price-graph asset that can't be backfilled. One read
-      // + (only on a price change) one write per batched title — bounded by the
-      // daily budget, so negligible cost.
-      //
-      // BIN-562 (2026-07-20): priceHistory is namespaced by (mediaType, tmdbId)
-      // like every other per-title collection. It was the LAST bare-keyed one,
-      // and leaving it that way was actively harmful, not merely untidy:
-      // priceDropNotify scans only films, so a movie's push quoted whatever the
-      // same-numeric-id TV show had last recorded. Writer and BOTH readers
-      // (priceDropNotify, usePriceHistory) changed together — shipping the write
-      // alone would take every price chart dark for a refresh cycle.
-      const histRef = db.collection('priceHistory').doc(mediaTypeDocId(mediaType, tmdbId));
-      // Seed from the legacy bare-id doc on the FIRST namespaced write, using the
-      // same mediaType gate the readers use. Without this the new doc starts
-      // empty, appendPricePoint has no `last` to compare against, and the title's
-      // whole accumulated series is orphaned the moment the namespaced doc exists
-      // (both readers stop falling back). Price history is the one asset here
-      // that cannot be backfilled — see this module's header.
-      let points = (await histRef.get()).get('points') as PricePoint[] | undefined;
-      if (points === undefined) {
-        const legacyHist = await db.collection('priceHistory').doc(String(tmdbId)).get();
-        if (legacyHist.exists && legacyHist.get('mediaType') === mediaType) {
-          points = legacyHist.get('points') as PricePoint[] | undefined;
-        }
-      }
-      points = points ?? [];
-      const nextPoints = appendPricePoint(points, cheapestRent(offers), nowMs);
-      if (nextPoints) {
-        await histRef.set({ tmdbId, mediaType, points: nextPoints, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      }
+    // BIN-856: the vendor rejected the request we BUILT (4xx that isn't 404
+    // or 429 — see classifyStatus). That's our defect, not this title's, so
+    // every remaining title in the batch would fail identically while each
+    // one still consumes a reserved vendor slot. Stop immediately: the
+    // `output_language=sv` build spent 198 of the 300-call monthly cap this
+    // way, nine identical 400s a day, because a rejected request was
+    // indistinguishable from an ordinary per-title miss.
+    if (result === REQUEST_REJECTED) {
+      sawRejected = true;
+      logger.error('streamingOffersRefresh: MOTN rejected our request — stopping run to stop burning vendor quota', { motnCycle, attempted });
+      break;
     }
-
-    // BIN-541: persist the 429 streak; only burn the bucket to the cap once
-    // confirmed across two runs (see reserveThrottleSignal's doc comment).
-    // Code review: an empty batch or all-per-title-failures run (sawClean
-    // stays false, sawRateLimited stays false) proves nothing about the
-    // vendor's quota and must not reset an in-progress confirmation streak.
-    const observation = sawRateLimited ? 'rate_limited' : sawClean ? 'clean' : 'no_signal';
-    await applyThrottleObservation(budgetRef, observation, STREAMING_HARD_CYCLE_CAP, notifyAdminStreamingStale, { motnCycle });
-
-    // BIN-856 (Malin's option B): carry the delivery streak forward from the
-    // snapshot taken at the TOP of this run — `healthSnap`, read before any of
-    // the work below — and fold this run's outcome into it. Read from that
-    // snapshot rather than re-reading now, so the value can't be disturbed by
-    // anything this run did.
-    const outcome = classifyRunOutcome(attempted, sawClean, sawRateLimited);
-    const prevRuns = (healthSnap.get('runsWithoutSuccess') as number | undefined) ?? 0;
-    const prevSuccessAt = (healthSnap.get('lastSuccessAt') as number | undefined) ?? null;
-    const delivery = {
-      runsWithoutSuccess: nextRunsWithoutSuccess(prevRuns, outcome),
-      lastSuccessAt: outcome === 'delivered' ? nowMs : prevSuccessAt,
-      // Coarse on purpose — the vendor's own sentence goes to the log (motn.ts).
-      // This field only has to say WHICH kind of silence this was.
-      lastFailureReason: outcome === 'no-delivery' ? (sawRejected ? 'request-rejected' : 'no-usable-response') : null,
-    };
-
-    const health = computeHealth(workSet.length, PER_RUN_SELECT, new Date(nowMs).toISOString(), delivery);
-    // Same snapshot the streak came from, not a second read: one question
-    // deserves one answer, and re-reading would take the alarm's edge-trigger
-    // from a LATER snapshot than the counter it is comparing — inconsistent if
-    // the doc ever did move mid-run. Also one Firestore read cheaper.
-    const prev = healthSnap.data();
-    // `.set()` without merge — every field the doc should keep must be in
-    // `health`, which is why DeliveryState is part of HealthDoc rather than
-    // written separately.
-    await db.collection('streamingHealth').doc('current').set({ ...health, lastRunAt: nowMs });
-
-    // Two alarms, deliberately NOT one. The capacity message tells her to
-    // consider a paid MOTN plan because the library outgrew the free tier —
-    // exactly the wrong advice when the truth is that the feed is broken. Each
-    // fires on its own sub-status changing, so a red `status` always arrives
-    // with the right explanation attached.
-    // `prev.capacityStatus` doesn't exist on a document written before this
-    // change, so fall back to the legacy `status` — which WAS the capacity
-    // status, exactly. Without it the first run after deploy would re-send a
-    // warning she already has, on a library that was already over the line.
-    const prevCapacity = prev?.capacityStatus ?? prev?.status;
-    if ((health.capacityStatus === 'warn' || health.capacityStatus === 'critical')
-        && prevCapacity !== health.capacityStatus) {
-      const users = (await db.collection('users').count().get()).data().count;
-      await notifyAdmin(health.capacityStatus, health.refreshIntervalDays, users);
-    }
-    if ((health.feedStatus === 'warn' || health.feedStatus === 'critical')
-        && prev?.feedStatus !== health.feedStatus) {
-      await notifyAdminFeedDown(health.feedStatus, health.runsWithoutSuccess, health.lastFailureReason);
-    }
-
-    logger.info('streamingOffersRefresh done', {
-      workSet: workSet.length, batch: batch.length, attempted, written,
-      status: health.status, capacityStatus: health.capacityStatus, feedStatus: health.feedStatus,
-      runsWithoutSuccess: health.runsWithoutSuccess, outcome,
-      intervalDays: health.refreshIntervalDays,
+    if (result === null) continue; // per-title failure -> retry next run
+    sawClean = true;
+    const offers = result;
+    await db.collection('streamingOffers').doc(streamingOffersDocId(mediaType, tmdbId)).set({
+      tmdbId, mediaType, offers, checkedAt: nowMs, source: 'motn',
     });
+    written += 1;
 
-    // BIN-565 — finish the doc-id migration. Pure Firestore copying, no MOTN call, so it
-    // spends nothing from the vendor budget this function rations. Self-terminating: once
-    // no bare doc remains it does nothing. See backfillIds.ts for why the ticket's two
-    // proposed shapes (a work-set gate, a dated cutoff) are both unsound.
+    // The namespaced doc now supersedes the legacy bare-id one, so retire it.
     //
-    // LAST STATEMENT IN THE HANDLER, and that position took two corrections to reach.
+    // BIN-565 (2026-08-17) made this a fast path rather than the only path. Its old
+    // justification — "without this, readExisting's scan carries ~2 rows per title
+    // FOREVER" — stopped being true the moment runIdBackfill shipped: that pass retires
+    // the same doc later in this SAME invocation, through its already-exists branch.
+    // Kept because retiring it here saves the migration a round trip, and because a
+    // refresh that just wrote fresh data is the best-informed place to drop the stale
+    // twin. Corrected rather than left standing: a stale reason on a live code path is
+    // what the integration review caught one file over, in logic.ts, this same commit.
     //
-    // It first sat before `selectRefreshBatch`, justified as "so the scan that feeds it is
-    // not what keeps the old ids alive". That reason was false: `existing` and `scanned`
-    // come from the SAME `.get()`, so the batch is identical wherever this runs. Moving it
-    // below the streamingHealth write fixed the counter but not the alarms — and the
-    // alarms are the part that reaches a human.
+    // Gated on the legacy doc's own mediaType:
+    // a movie and a show sharing a tmdbId want the SAME bare doc, and deleting
+    // one unconditionally would destroy the sibling's only data path.
+    const legacyRef = db.collection('streamingOffers').doc(String(tmdbId));
+    const legacySnap = await legacyRef.get();
+    if (legacySnap.exists && legacySnap.get('mediaType') === mediaType) {
+      await legacyRef.delete();
+    }
+
+    // BIN-180: capture cheapest-rent price history (shared, global, write-on-
+    // change). Builds the price-graph asset that can't be backfilled. One read
+    // + (only on a price change) one write per batched title — bounded by the
+    // daily budget, so negligible cost.
     //
-    // Both `notifyAdmin` and `notifyAdminFeedDown` are EDGE-triggered: they compare `prev`,
-    // the top-of-run snapshot, against a status the health write has already persisted. A
-    // throw between the write and the sends therefore consumes the transition PERMANENTLY —
-    // the next run compares warn to warn and stays silent. Replayed against the incident
-    // BIN-856 exists for (MOTN answering 400 for a month): a migration that throws on the
-    // run where `feedStatus` first goes `warn` suppresses that message. Precisely: a
-    // SYSTEMATIC failure suppresses every one after it too, while `streamingHealth/current`
-    // sits red and nobody is told; a one-off throw only eats that single transition — the
-    // later `warn`→`critical` edge still fires, since the comparison is on values, not on
-    // a consumed edge. The systematic case is the one worth placing this call for. And the fallback
-    // loudness does not exist here — accepted-deviations.md (2026-08-16) measured that a
-    // Cloud Functions execution-status flip is consumed by nothing in this project.
-    //
-    // Placed last, a failure costs only the migration. Deliberately still NOT wrapped in a
-    // try/catch: the invocation fails, which is the honest signal, and swallowing would
-    // make a permanently-stuck migration look completed — the "silence reads as success"
-    // shape BIN-918 was filed about.
-    //
-    // `scanned` is the pre-REFRESH snapshot, not merely pre-migration: the loop above
-    // deletes superseded bare docs at its own legacy-cleanup step. Harmless in direction —
-    // nothing in this repo writes a bare id, so `complete` cannot read true while the
-    // collection is dirty — but up to PER_RUN_SELECT of those deletes are no-ops counted
-    // into `droppedSuperseded`/`bareFound`. Read the tally as a pre-refresh count; it is
-    // what a human uses to decide whether the reader fallbacks may finally go.
-    //
-    // Two overlapping Scheduler deliveries can both reach this: the 20h idempotency guard
-    // reads `lastRunAt`, written at the end of a run. The real window is between
-    // `exists(toId)` returning false and `writeNamespaced` — if the other invocation's
-    // refresh writes that same namespaced doc inside it, this one overwrites it with
-    // pre-refresh `offers` AND an older `checkedAt`. ONE stale overwrite, corrected by the
-    // next refresh: the old `checkedAt` sends the title straight back to the front of
-    // `selectRefreshBatch`. Not "can never happen", which is what this comment claimed
-    // until the integration review measured it (2026-08-17). The delete is idempotent.
-    await runIdBackfill(makeBackfillIo(scanned));
-  },
-);
+    // BIN-562 (2026-07-20): priceHistory is namespaced by (mediaType, tmdbId)
+    // like every other per-title collection. It was the LAST bare-keyed one,
+    // and leaving it that way was actively harmful, not merely untidy:
+    // priceDropNotify scans only films, so a movie's push quoted whatever the
+    // same-numeric-id TV show had last recorded. Writer and BOTH readers
+    // (priceDropNotify, usePriceHistory) changed together — shipping the write
+    // alone would take every price chart dark for a refresh cycle.
+    const histRef = db.collection('priceHistory').doc(mediaTypeDocId(mediaType, tmdbId));
+    // Seed from the legacy bare-id doc on the FIRST namespaced write, using the
+    // same mediaType gate the readers use. Without this the new doc starts
+    // empty, appendPricePoint has no `last` to compare against, and the title's
+    // whole accumulated series is orphaned the moment the namespaced doc exists
+    // (both readers stop falling back). Price history is the one asset here
+    // that cannot be backfilled — see this module's header.
+    let points = (await histRef.get()).get('points') as PricePoint[] | undefined;
+    if (points === undefined) {
+      const legacyHist = await db.collection('priceHistory').doc(String(tmdbId)).get();
+      if (legacyHist.exists && legacyHist.get('mediaType') === mediaType) {
+        points = legacyHist.get('points') as PricePoint[] | undefined;
+      }
+    }
+    points = points ?? [];
+    const nextPoints = appendPricePoint(points, cheapestRent(offers), nowMs);
+    if (nextPoints) {
+      await histRef.set({ tmdbId, mediaType, points: nextPoints, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    }
+  }
+
+  // BIN-541: persist the 429 streak; only burn the bucket to the cap once
+  // confirmed across two runs (see reserveThrottleSignal's doc comment).
+  // Code review: an empty batch or all-per-title-failures run (sawClean
+  // stays false, sawRateLimited stays false) proves nothing about the
+  // vendor's quota and must not reset an in-progress confirmation streak.
+  const observation = sawRateLimited ? 'rate_limited' : sawClean ? 'clean' : 'no_signal';
+  await applyThrottleObservation(budgetRef, observation, STREAMING_HARD_CYCLE_CAP, notifyAdminStreamingStale, { motnCycle });
+
+  // BIN-856 (Malin's option B): carry the delivery streak forward from the
+  // snapshot taken at the TOP of this run — `healthSnap`, read before any of
+  // the work below — and fold this run's outcome into it. Read from that
+  // snapshot rather than re-reading now, so the value can't be disturbed by
+  // anything this run did.
+  const outcome = classifyRunOutcome(attempted, sawClean, sawRateLimited);
+  const prevRuns = (healthSnap.get('runsWithoutSuccess') as number | undefined) ?? 0;
+  const prevSuccessAt = (healthSnap.get('lastSuccessAt') as number | undefined) ?? null;
+  const delivery = {
+    runsWithoutSuccess: nextRunsWithoutSuccess(prevRuns, outcome),
+    lastSuccessAt: outcome === 'delivered' ? nowMs : prevSuccessAt,
+    // Coarse on purpose — the vendor's own sentence goes to the log (motn.ts).
+    // This field only has to say WHICH kind of silence this was.
+    lastFailureReason: outcome === 'no-delivery' ? (sawRejected ? 'request-rejected' : 'no-usable-response') : null,
+  };
+
+  const health = computeHealth(workSet.length, PER_RUN_SELECT, new Date(nowMs).toISOString(), delivery);
+  // Same snapshot the streak came from, not a second read: one question
+  // deserves one answer, and re-reading would take the alarm's edge-trigger
+  // from a LATER snapshot than the counter it is comparing — inconsistent if
+  // the doc ever did move mid-run. Also one Firestore read cheaper.
+  const prev = healthSnap.data();
+  // `.set()` without merge — every field the doc should keep must be in
+  // `health`, which is why DeliveryState is part of HealthDoc rather than
+  // written separately.
+  await db.collection('streamingHealth').doc('current').set({ ...health, lastRunAt: nowMs });
+
+  // Two alarms, deliberately NOT one. The capacity message tells her to
+  // consider a paid MOTN plan because the library outgrew the free tier —
+  // exactly the wrong advice when the truth is that the feed is broken. Each
+  // fires on its own sub-status changing, so a red `status` always arrives
+  // with the right explanation attached.
+  // `prev.capacityStatus` doesn't exist on a document written before this
+  // change, so fall back to the legacy `status` — which WAS the capacity
+  // status, exactly. Without it the first run after deploy would re-send a
+  // warning she already has, on a library that was already over the line.
+  const prevCapacity = prev?.capacityStatus ?? prev?.status;
+  if ((health.capacityStatus === 'warn' || health.capacityStatus === 'critical')
+      && prevCapacity !== health.capacityStatus) {
+    const users = (await db.collection('users').count().get()).data().count;
+    await notifyAdmin(health.capacityStatus, health.refreshIntervalDays, users);
+  }
+  if ((health.feedStatus === 'warn' || health.feedStatus === 'critical')
+      && prev?.feedStatus !== health.feedStatus) {
+    await notifyAdminFeedDown(health.feedStatus, health.runsWithoutSuccess, health.lastFailureReason);
+  }
+
+  logger.info('streamingOffersRefresh done', {
+    workSet: workSet.length, batch: batch.length, attempted, written,
+    status: health.status, capacityStatus: health.capacityStatus, feedStatus: health.feedStatus,
+    runsWithoutSuccess: health.runsWithoutSuccess, outcome,
+    intervalDays: health.refreshIntervalDays,
+  });
+
+  // BIN-565 — finish the doc-id migration. Pure Firestore copying, no MOTN call, so it
+  // spends nothing from the vendor budget this function rations. Self-terminating: once
+  // no bare doc remains it does nothing. See backfillIds.ts for why the ticket's two
+  // proposed shapes (a work-set gate, a dated cutoff) are both unsound.
+  //
+  // LAST STATEMENT IN THE HANDLER, and that position took two corrections to reach.
+  //
+  // It first sat before `selectRefreshBatch`, justified as "so the scan that feeds it is
+  // not what keeps the old ids alive". That reason was false: `existing` and `scanned`
+  // come from the SAME `.get()`, so the batch is identical wherever this runs. Moving it
+  // below the streamingHealth write fixed the counter but not the alarms — and the
+  // alarms are the part that reaches a human.
+  //
+  // Both `notifyAdmin` and `notifyAdminFeedDown` are EDGE-triggered: they compare `prev`,
+  // the top-of-run snapshot, against a status the health write has already persisted. A
+  // throw between the write and the sends therefore consumes the transition PERMANENTLY —
+  // the next run compares warn to warn and stays silent. Replayed against the incident
+  // BIN-856 exists for (MOTN answering 400 for a month): a migration that throws on the
+  // run where `feedStatus` first goes `warn` suppresses that message. Precisely: a
+  // SYSTEMATIC failure suppresses every one after it too, while `streamingHealth/current`
+  // sits red and nobody is told; a one-off throw only eats that single transition — the
+  // later `warn`→`critical` edge still fires, since the comparison is on values, not on
+  // a consumed edge. The systematic case is the one worth placing this call for. And the fallback
+  // loudness does not exist here — accepted-deviations.md (2026-08-16) measured that a
+  // Cloud Functions execution-status flip is consumed by nothing in this project.
+  //
+  // Placed last, a failure costs only the migration. Deliberately still NOT wrapped in a
+  // try/catch: the invocation fails, which is the honest signal, and swallowing would
+  // make a permanently-stuck migration look completed — the "silence reads as success"
+  // shape BIN-918 was filed about.
+  //
+  // `scanned` is the pre-REFRESH snapshot, not merely pre-migration: the loop above
+  // deletes superseded bare docs at its own legacy-cleanup step. Harmless in direction —
+  // nothing in this repo writes a bare id, so `complete` cannot read true while the
+  // collection is dirty — but up to PER_RUN_SELECT of those deletes are no-ops counted
+  // into `droppedSuperseded`/`bareFound`. Read the tally as a pre-refresh count; it is
+  // what a human uses to decide whether the reader fallbacks may finally go.
+  //
+  // Two overlapping Scheduler deliveries can both reach this: the 20h idempotency guard
+  // reads `lastRunAt`, written at the end of a run. The real window is between
+  // `exists(toId)` returning false and `writeNamespaced` — if the other invocation's
+  // refresh writes that same namespaced doc inside it, this one overwrites it with
+  // pre-refresh `offers` AND an older `checkedAt`. ONE stale overwrite, corrected by the
+  // next refresh: the old `checkedAt` sends the title straight back to the front of
+  // `selectRefreshBatch`. Not "can never happen", which is what this comment claimed
+  // until the integration review measured it (2026-08-17). The delete is idempotent.
+  await runIdBackfill(makeBackfillIo(scanned));
+}

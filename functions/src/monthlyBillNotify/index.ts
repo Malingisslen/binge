@@ -12,7 +12,6 @@
  */
 
 import { getFirestore, FieldPath, type Firestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
 import { createInboxCard } from '../shared/inboxCard';
 import {
@@ -77,35 +76,32 @@ async function handleUser(db: Firestore, doc: QueryDocumentSnapshot, month: Noti
   return (await createInboxCard(db, doc.id, card.id, card)) ? 'written' : 'existed';
 }
 
-export const monthlyBillNotify = onSchedule(
-  { schedule: '0 9 1 * *', timeZone: 'Europe/Stockholm', region: 'europe-west1', timeoutSeconds: 540, memory: '256MiB' },
-  async () => {
-    const db = getFirestore();
-    const month = previousStockholmMonth(new Date());
-    const counts = { scanned: 0, written: 0, existed: 0, skipped: 0, failed: 0 };
-    let cursor: QueryDocumentSnapshot | null = null;
-    for (;;) {
-      let q = db.collection('users').orderBy(FieldPath.documentId())
-        .select('myProviders', 'providerTiers', 'providerCosts', 'providerPauses', 'providerCampaigns', 'notificationSettings.monthlyBill')
-        .limit(USER_PAGE);
-      if (cursor) q = q.startAfter(cursor);
-      const page = await q.get();
-      for (const doc of page.docs) {
-        counts.scanned += 1;
-        try {
-          counts[await handleUser(db, doc, month)] += 1;
-        } catch (err) {
-          counts.failed += 1;
-          logger.warn('monthlyBillNotify: user failed', { uid: doc.id, err: String(err) });
-        }
+export async function runMonthlyBillNotify(): Promise<void> {
+  const db = getFirestore();
+  const month = previousStockholmMonth(new Date());
+  const counts = { scanned: 0, written: 0, existed: 0, skipped: 0, failed: 0 };
+  let cursor: QueryDocumentSnapshot | null = null;
+  for (;;) {
+    let q = db.collection('users').orderBy(FieldPath.documentId())
+      .select('myProviders', 'providerTiers', 'providerCosts', 'providerPauses', 'providerCampaigns', 'notificationSettings.monthlyBill')
+      .limit(USER_PAGE);
+    if (cursor) q = q.startAfter(cursor);
+    const page = await q.get();
+    for (const doc of page.docs) {
+      counts.scanned += 1;
+      try {
+        counts[await handleUser(db, doc, month)] += 1;
+      } catch (err) {
+        counts.failed += 1;
+        logger.warn('monthlyBillNotify: user failed', { uid: doc.id, err: String(err) });
       }
-      // A run cut off by the timeout logs no summary, so each page leaves a trace.
-      logger.info('monthlyBillNotify: page', { month: month.id, ...counts });
-      if (page.size < USER_PAGE) break;
-      cursor = page.docs[page.docs.length - 1];
     }
-    // A run that times out leaves the rest unwritten; a manual re-run is safe, since
-    // the cards already written are skipped by their id.
-    logger.info('monthlyBillNotify: done', { month: month.id, ...counts });
-  },
-);
+    // A run cut off by the timeout logs no summary, so each page leaves a trace.
+    logger.info('monthlyBillNotify: page', { month: month.id, ...counts });
+    if (page.size < USER_PAGE) break;
+    cursor = page.docs[page.docs.length - 1];
+  }
+  // A run that times out leaves the rest unwritten; a manual re-run is safe, since
+  // the cards already written are skipped by their id.
+  logger.info('monthlyBillNotify: done', { month: month.id, ...counts });
+}
