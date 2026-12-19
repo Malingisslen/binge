@@ -25,7 +25,11 @@ import path from 'node:path';
 
 test('simultaneous claimers get distinct, gap-spaced slots', async () => {
   const stamp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wf-')), 'stamp');
-  const waits = await Promise.all([1, 2, 3, 4, 5].map(() => claimSlot(stamp, 1000)));
+  // A wait is slot minus the clock at return, so a real clock lets a late-returning claimer (slow CI
+  // runner) shrink its measured gap below the true 1000 ms. One frozen clock shared by
+  // all five makes each wait equal its slot offset exactly.
+  const frozen = Date.now();
+  const waits = await Promise.all([1, 2, 3, 4, 5].map(() => claimSlot(stamp, 1000, () => frozen)));
   const sorted = [...waits].sort((a, b) => a - b);
   for (let i = 1; i < sorted.length; i++) assert.ok(sorted[i] - sorted[i - 1] >= 900, `gap ${sorted[i] - sorted[i - 1]}`);
 });
