@@ -1240,8 +1240,7 @@
       ],
       "area": "data pipelines",
       "covers": [
-        "streamingOffersRefresh",
-        "priceDropNotify"
+        "dailyDispatch"
       ]
     },
     {
@@ -2046,8 +2045,7 @@
       "description": "Two schedules share the same followed-series read: episodeReleaseNotify (every 6h) queues 'ikapp' followers on the show's episodeNotifyState doc when TMDB's last_episode_to_air advances, and episodeMorningDigest (08:00 Stockholm) turns that queue into one inbox card and one push per user that opens /my/igar (BIN-1475); showReturnNotify (every 24h) nudges caught-up followers when TMDB announces a later-season premiere (next_episode_to_air episode 1, season>1) on a show they were 'ikapp'/'avslutad' on. Both dedupe via a per-show Firestore marker that always advances (at-most-once, idempotent even on an empty recipient set).",
       "covers": [
         "episodeReleaseNotify",
-        "episodeMorningDigest",
-        "showReturnNotify",
+        "dailyDispatch",
         "/my/series",
         "/my/igar"
       ],
@@ -2130,7 +2128,7 @@
       "label": "Available + release-day notify (2-phase)",
       "description": "One daily scheduled pass with TWO phases in a single run so they dedupe deterministically (no cross-cron ordering assumption). RELEASE PHASE (BIN-360/463/464): for vill_se MOVIES (the 'bevakade' films) it resolves the SE digital-release date (TMDB release_dates type 4) — cached per title in releaseNotifyState/{tmdbId} so it stops re-fetching /release_dates for every bevakad film every day — and on the release day (plus a short catch-up grace window) writes a 'släpps idag' digital_release inbox card + fires a push, deduped per-user on a dedicated NON-client-deletable marker releaseNotifyState/{tmdbId}/notified/{uid}.notifiedDate (BIN-464, replacing the old inbox-doc-existence check that a user could reset by clearing their inbox). A one-time BIN-472 deploy-day guard seeds that marker (without pushing) from any surviving pre-BIN-464 legacy inbox card so the cutover never re-fires 'släpps idag', and stamps every card it writes viaMarker:true so the legacy check stays time-boxed to the true cutover and never suppresses a genuine later re-arm. AVAILABILITY PHASE (BIN-60): scans every watchlist title (both 'vill_se' and 'mina'), diffs SE flatrate providers against the per-title availableNotifyState/{tmdbId}.lastFlatrate marker, and when a title newly lands on a provider the user actually subscribes to (and has opted into availableOnMyServices + pushEnabled) fires exactly one push naming the first qualifying provider. First observation of a title only establishes the baseline — never a first-run blast. Overlap: any (uid,mediaType,tmdbId) the release phase already notified today is added to a skip-set and suppressed by the availability phase, so the user gets exactly one signal and 'släpps idag' wins. BIN-727 steg 2 (2026-08-15) split the orchestration out of the scheduling wrapper the same way step 1 did for retentionCleanup: functions/src/availableNotify/index.ts is now the PORT (onSchedule config, Admin handles, the .select() projection and the status filter, the two TMDB fetchers and the FCM send) and runNotify.ts holds both phases, importing neither firebase-admin nor firebase-functions — which is what lets src/test/rules/available-notify-orchestrator.test.ts drive the whole pass against a live Firestore emulator under npm run test:rules, with TMDB and push doubles. The push SEND is behind the port too, unlike the two earlier ports which only wrap Firestore: there is no FCM emulator, so \"a user who opted out is never sent to\" is provable only by counting calls to a port method, never by the absence of an inbox card — on the overlap day that card is missing for reasons that have nothing to do with consent. Behaviour is unchanged, and the two outer loops stay sequential on purpose: they are the only thing bounding this job's TMDB request rate, and a test now pins that.",
       "covers": [
-        "availableNotify"
+        "dailyDispatch"
       ],
       "steps": [
         {
@@ -2211,7 +2209,7 @@
       "label": "Weekly digest",
       "description": "Every Monday 09:00 Europe/Stockholm, for each user with notificationSettings.weeklyDigest==true: rolls up library-altitude what's normally a per-title badge. LEAVING half reads the shared streamingOffers docs (written by the separate streamingOffersRefresh job — no TMDB calls here) for subscription offers leaving within 14 days on a provider the user owns. NEW half is just a COUNT of the user's own provider_available inbox docs from the last 7 days (reuses availableNotify's detection, no second system). Writes at most one inbox card per Stockholm calendar day and sends no push (BIN-1442). On by default for accounts created since BIN-1442.",
       "covers": [
-        "weeklyDigestNotify",
+        "periodicDispatch",
         "/my/all"
       ],
       "steps": [
@@ -2265,7 +2263,7 @@
       "label": "Price change push",
       "description": "BIN-1444, paket L. PRICE_CHANGES lives only in the client catalog (src/lib/tmdb/providers.ts), which the price agent edits and which deploys only the site, so the site publishes it at build time as the static /prisandringar.json with the banner's approved copy prebuilt by priceChangeText. A daily function fetches that file from the fixed https://binge.nu origin (timeout, no redirects, schema-validated, row cap; any failure logs and sends nothing), keeps rows at most 14 days old (a month-only date counts from the 1st), and pushes users opted into notificationSettings.priceChanges whose service, tier and pause state match (rowAppliesTo, the same rule as the advisor banner). Dedup is per price change, written BEFORE the sends: at-most-once, and the marker carries no uid.",
       "covers": [
-        "priceChangeNotify"
+        "dailyDispatch"
       ],
       "steps": [
         {
@@ -2297,7 +2295,7 @@
       "label": "Monthly bill notice",
       "description": "On the 1st at 09:00 Europe/Stockholm: one bell card \"Din streaming i {månad}\" for every user whose bill in Rådgivaren has something to show for the month that just ended (a service that cost money and was not paused the whole month, and a film or an episode checked off in it). The card names no amount; the bill itself is computed client-side by buildMonthlyBill. Bell only, no push. On by default; a user with notificationSettings.monthlyBill === false in Inställningar, Notiser is skipped before any subcollection read (BIN-1449).",
       "covers": [
-        "monthlyBillNotify"
+        "periodicDispatch"
       ],
       "steps": [
         {
@@ -2329,7 +2327,7 @@
       "label": "Rotation reminder",
       "description": "Daily scan of users opted into notificationSettings.rotationReminders==true. The rotation calendar itself is computed client-side (watchlist × TMDB × subscription cost) and persisted inline as users/{uid}.rotationSchedule when the user confirms reminders — the scheduled function never talks to TMDB, it only evaluates that persisted schedule against a 1-day due window (Stockholm date) and fires cancel/resume nudges as a bell card plus a push, deduped per event via a marker written AFTER the push. BIN-1442: the same run first sends the \"Påminn mig\" reminders for paused services, found through users/{uid}.pauseReminderNext.",
       "covers": [
-        "rotationReminderNotify"
+        "dailyDispatch"
       ],
       "steps": [
         {
@@ -2477,7 +2475,7 @@
       "label": "What's-leaving SEO rollup",
       "description": "leavingRollup runs daily, pulls SE-expiring titles from MOTN's /changes endpoint (paginated, 31-day cap), collapses them into one public per-provider doc; /forsvinner/[id] pre-renders an indexable shell per curated provider and fills the live list client-side from that doc, enriched with TMDB names/posters.",
       "covers": [
-        "leavingRollup",
+        "periodicDispatch",
         "/forsvinner/[id]"
       ],
       "steps": [
@@ -2564,7 +2562,7 @@
       "label": "TMDB ToS field sweep",
       "description": "tmdbFieldsSweep runs monthly (onSchedule every 720h, europe-west1). TMDB API terms §1.C forbid caching API-derived data past 6 months, but watchlist docs denormalize TMDB fields (title/posterPath/providers/genreIds/…) with no TTL. The sweep reads its control doc sweepState/tmdbFieldsSweep (mutateEnabled gate + cross-run cursor), paginates the whole watchlist collectionGroup by documentId (.select() narrows bandwidth to the freshness stamp + clearable fields), and for every doc whose tmdbFieldsRefreshedAt stamp is older than 5 months or absent, CLEARS (deletes) just the TMDB-derived fields via a fixed allowlist payload. BIN-814: the providers group in that allowlist is TWO fields — `providers` (where a title can be watched at all, incl. rent/buy) and `subscriptionProviders` (the flatrate/free/ads subset the advisor and the money surfaces read) — cleared together under the one `providersCheckedAt` stamp, because clearing one would leave the other as TMDB-derived data with no TTL and strand two fields describing different fetches. It is DRY-RUN by default — it counts but writes nothing until sweepState/tmdbFieldsSweep.mutateEnabled===true (Malin flips that in the Console after reviewing the counts, no redeploy). It NEVER re-fetches TMDB (that is unbounded fan-out against the 25 SEK/mo cap) and NEVER bumps updatedAt (drives the continueWatching sort); freshness is instead restored lazily on the read side — a title page re-writes the denormalized block + re-stamps tmdbFieldsRefreshedAt when its stamp is >90 days old (needsTmdbFieldsRefresh), repopulating a swept-clean doc AND keeping a regularly-viewed title below the clear threshold. Cursor-resumable + per-run scan/write budget + a lastRun audit record so an incomplete or failed run is flagged (logged at warn), never a silent no-op.",
       "covers": [
-        "tmdbFieldsSweep"
+        "periodicDispatch"
       ],
       "steps": [
         {
@@ -2610,7 +2608,7 @@
       "label": "Cineasterna catalog sync",
       "description": "cineasternaCatalogSync runs weekly, scrapes the full Cineasterna SE library, resolves each title's IMDb id to a TMDB id (cached, checkpointed against timeouts, rot-guarded against silent truncation), and writes one small catalog doc that title pages read to show library-rental availability.",
       "covers": [
-        "cineasternaCatalogSync"
+        "periodicDispatch"
       ],
       "steps": [
         {
@@ -3076,7 +3074,7 @@
       "label": "Insights dashboard",
       "description": "rollupInsights runs on a 24h Cloud Scheduler trigger, paginated-scans the watchlist collectionGroup plus aggregate counts (users/reviews/groups/active sessions), pages through Firebase Auth for weekly/monthly active-user counts (non-anonymous accounts by the later of lastSignInTime/lastRefreshTime; only the two counts are stored), and writes one current-state snapshot to insights/daily (read by the API) and a dated insights/{YYYY-MM-DD} history doc, then prunes history past a 400-day retention window (a year plus a margin, so a curve can stand against the year before). The apiInsights HTTP function sits behind the /api/insights Hosting rewrite; it authenticates a Firebase ID token (must resolve to users/{uid}.isAdmin===true), reads insights/daily (1 read), lists the insights collection's ids once and uses that listing twice: for the baseline dated snapshot behind the window deltas, and for the dated snapshots inside the range that become the tiles' curves (history; a field mask keeps the read to totals and activeUsers, and a range holding more than HISTORY_READ_LIMIT dated docs is read at HISTORY_READ_LIMIT evenly spaced days, first and last always included, so the curve keeps its whole span at lower resolution), reads the eventStats day docs written by recordEvent and the askBinge usage stats, asks Cloudflare Web Analytics' GraphQL API for the range's daily visits and page views, top pages and top referring hosts (functions/src/insights/traffic.ts; account id, site tag and API token are Firebase secrets passed as GraphQL variables, never in the query text, and never reach the client; 8 s timeout; a non-OK answer, GraphQL errors or a missing secret → traffic: null, logged by status only; the window never starts before TRAFFIC_SINCE, the day the beacon went live, and a range wholly before it is a measured zero without a call), merges them into one InsightsData JSON payload (failed lists which of rollup, events, history and traffic could not be read, partial is that list being non-empty, and trafficSince carries the first counted day; the dashboard refuses a tile's period comparison only when that tile's own source failed or its window starts before trafficSince), and returns it with a 5-minute private cache header. Every page of the site loads Cloudflare's beacon script (src/app/layout.tsx, public site token; the hosting CSP header names static.cloudflareinsights.com in script-src and cloudflareinsights.com in connect-src exactly), which posts one report per page load to cloudflareinsights.com/cdn-cgi/rum with no cookie and nothing stored on the device; those reports are what the GraphQL read sums (ADR 0025, privacy policy 1.17). The /insikter dashboard (InsikterClient + useInsightsData hook) calls fetchInsights with a bearer token and range, then fetches the previous equally long window with a second call for the period comparison (skipped for a custom range; a failed second call leaves the comparison blank), and renders the merged data.",
       "covers": [
-        "rollupInsights",
+        "dailyDispatch",
         "apiInsights",
         "/insikter"
       ],
@@ -3159,8 +3157,8 @@
       "label": "Data hygiene & retention",
       "description": "Two independent Cloud Scheduler jobs sweep Firestore for stale data the client-side deletion paths structurally can't reach or don't cover. reclaimOrphanFollows (weekly) reads every users/{uid} id into an alive-set, then paginated-scans the following/followers collectionGroups; a follow doc whose owner or counterpart uid isn't in the alive-set — and is older than a 24h grace window — is deleted in batches. This exists because a deleting user can only clean up follow docs they own; inbound follows created by other users on their own subcollections are permission-blocked from the deleter (firestore.rules: allow delete only for the owner). retentionCleanup (daily) paginated-scans the retention policy's targets — a parallel group first, then sequential ones that depend on it (read the roster from runRetentionCleanup rather than from a count here, which has gone stale on this page before): expired sessions/ (recursiveDelete to also reap participants/swipes subcollections), notifications/ older than 90 days across all users, groups/{id}/joinAttempts older than 1 hour (a spent plaintext invite-token backstop), and releaseNotifyState/{tmdbId}/notified/{uid} markers older than 30 days (BIN-464 — the per-user 'släpps idag' dedup marker, uid-identifying and admin-only so the client account-deletion cascade can't reach it; this sweep is its SOLE GDPR Art. 17 erasure path and its growth bound, covering self-service, abandoned and Console-deleted accounts alike), friendRequestPushes/{recipientUid}_{fromUid} markers past FRIEND_REQUEST_PUSH_MARKER_MAX_AGE_MS (BIN-1129 — the repeat friend-request push brake's marker; admin-only and outside users/, so this sweep is its only erasure path), and users/{uid}/fcmTokens/* belonging to accounts Auth no longer honours (BIN-848 — a delete or disable done in the Firebase Console runs no client cascade, and sendPushToUser gates on the profile doc's pushEnabled and never consults Auth, so that person's device keeps receiving notifications forever; FCM's own self-heal can't fire because the token is still valid on a live browser). That token sweep derives owner uids from the token refs, asks getUsers() in batches of at most 100, and deletes only for uids returned in the response's own notFound list or with disabled: true — never inferred from absence in users, since disabled accounts ARE returned there. The BIN-816 and BIN-875 sweeps run AFTER the parallel group and in that order, so a handle freed by the account the first deletes is released by the second in the SAME run: orphaned Auth accounts older than 7 days (an account whose users/{uid} profile is gone but whose Auth identity survived an interrupted client cascade), then the username reservations those accounts left behind. The BIN-816 sweep also calls deleteUsers, so the token sweep is not the only caller of an Auth user-management API in functions/. Both are ceiling-guarded independently: each refuses to delete anything at all if its candidate set is implausibly large for the number of accounts checked, and each distinguishes a scan that DIED (-1) from one that ran and found nothing (0). A batch that throws is skipped and counted, never read as \"gone\". It is NOT an unregister-on-session-end: a closed browser must keep receiving push. All deletes go through the Admin SDK, which bypasses firestore.rules entirely. BIN-727 (2026-08-15) split the orchestration out of the scheduling wrapper: functions/src/retentionCleanup/index.ts is now the port (onSchedule config, Admin handles, field projections) and runCleanup.ts holds the loop, importing neither firebase-admin nor firebase-functions — which is what lets src/test/rules/retention-cleanup-orchestrator.test.ts drive the sweeps against a live Firestore emulator under npm run test:rules. Same injected-port shape as tmdbTosSweep/runSweep.ts. Behaviour was unchanged by that split; the summary log is what docs/RUNBOOK.md triages on. BIN-1023 (2026-08-30) adds the mirror of the BIN-816 sweep and runs LAST: Firestore data whose owner uid Auth does not know at all — the whole users/{uid} tree via recursiveDelete plus the world-readable publicProfiles/{uid}, which is deleted FIRST because it lives outside that tree and would become unreachable once the uid stops appearing in listDocuments(). It never erases on one reading: a uid confirmed absent is stamped into orphanWatch/{uid} with firstSeenAt, and only a later run past ORPHAN_DATA_MIN_OBSERVED_MS deletes. That clock measures how long absence has been OBSERVED, not the account's own age, which no longer exists once the account is gone. BIN-1063 steg 3 (2026-09-07) closed the other half, inside that same per-uid erase and before the tree goes: content owned by a FIELD rather than by the uid in the path. Categories are walked from one exported list in fieldOwned.ts, which fieldOwned.test.ts pins. Not every category is a deletion: a list somebody else owns keeps its life and only loses the uid from editors, and an owned group with remaining members is HANDED OVER to the longest-standing member through the same runGroupHandover the account-delete callable drives — never a second election. A group with nobody left is deleted, and BIN-1152 (2026-09-13) added its publicGroups/{gid} name projection to that same delete list — it lives outside the group subtree, so groupSubtreePaths cannot reach it, and it is positioned BEFORE the group document because a ref earlier in the list never lands in a later chunk. A HANDED-OVER group keeps its projection: the group lives on under a new owner. Immediately before that delete each planned group is checked again (recheckPlannedGroup, BIN-1180): a group that gained a member is left entirely, and a group whose document has already vanished loses only its publicGroups projection while its planned subtree rows stay. It carries a second ceiling the account-level one cannot see: withinOrphanCeiling counts PEOPLE, and the blast radius of a correct pick is unbounded in DOCUMENTS, so FIELD_OWNED_MAX_DOCS_PER_UID is all-or-nothing per uid — a refusal erases nothing for that uid, logs loudly and keeps the watch record so the next run retries. A failed group handover stops that uid's erasure; the watch record survives, so the next run retries. BIN-1113 (2026-09-15) added friendMirrors to that list: rows about the departed uid in OTHER users' friends and friendRequestsSent (on their uid field) and incoming friendRequests (on fromUid). followers stays out; reclaimOrphanFollows reaps it. BIN-1279 added rotationReminders: rotationReminderState markers where uid == the departed uid.",
       "covers": [
-        "reclaimOrphanFollows",
-        "retentionCleanup"
+        "periodicDispatch",
+        "dailyDispatch"
       ],
       "steps": [
         {
