@@ -651,6 +651,14 @@ const NOT_REVIEW_MACHINERY = {
     'Recap content pipeline (BIN-185), not review machinery: it decides nothing about who reviews what. The router already calls it code — functions/ is a CODE_ROOT — so it is not unreviewed on the advising side. Closing the gap to the blocking gate for every unowned functions/ path is the ownership-vs-gate sweep in BIN-880, not this narrow tooling list.',
   'functions/scripts/recap-upload.helpers.test.mjs':
     'Same subject as the line above, and additionally reached by binge-test-reviewer through the repo-wide `\\.test\\.mjs$` pattern, so it is not a zero-reviewer path.',
+  'functions/scripts/recap-broaden-queue.helpers.mjs':
+    'Recap content pipeline, same class as the recap-upload helpers above: it ranks which show the broad recap job takes next, writes no database, and decides nothing about who reviews what. The router seats #27. Widening the two narrow tooling lists is a decision Malin makes (2026-08-08, alternative (a)).',
+  'functions/scripts/recap-broaden-queue.helpers.test.mjs':
+    'Same subject as the line above, and additionally reached by binge-test-reviewer through the repo-wide `\\.test\\.mjs$` pattern, so it is not a zero-reviewer path.',
+  'functions/scripts/tvmaze-fetch.helpers.mjs':
+    'Recap content pipeline: it builds TVmaze lookup urls and groups the fetched episodes, writes no database, and decides nothing about who reviews what. The router seats #27. Widening the two narrow tooling lists is a decision Malin makes (2026-08-08, alternative (a)).',
+  'functions/scripts/tvmaze-fetch.helpers.test.mjs':
+    'Same subject as the line above, and additionally reached by binge-test-reviewer through the repo-wide `\\.test\\.mjs$` pattern, so it is not a zero-reviewer path.',
   'functions/scripts/projectArg.helpers.mjs':
     'BIN-1107. The `--project` contract every Admin-SDK script under functions/scripts/ shares: it decides which DATABASE a script opens, and nothing about who reviews what. Same class as the recap-upload helpers above, and seated with them — docs/role-responsibilities.md gives it to #27 Database Administrator; derive the seat with `node docs/org/route.mjs <path>` rather than trusting a sentence about it. Widening the two narrow tooling lists is a decision Malin makes (2026-08-08, alternative (a)), not one a ticket about script arguments takes in passing.',
   'functions/scripts/projectArg.helpers.test.mjs':

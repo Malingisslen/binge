@@ -882,6 +882,10 @@ findings here too.
   inventerar dokumenten i `recaps/`. Samma skäl som backfillen ovan: de kör med Admin SDK
   mot en samling klienten bara får läsa, så det är datalagrets skrivväg som avgör sätet.
   → `functions/scripts/recap-upload.mjs`, `functions/scripts/recap-upload.helpers.mjs`, `functions/scripts/recap-upload.helpers.test.mjs`, `functions/scripts/recap-coverage-manifest.mjs`, `functions/scripts/wiki-fetch.mjs`, `functions/scripts/wiki-fetch.helpers.mjs`, `functions/scripts/wiki-fetch.helpers.test.mjs`
+- **Hämtarna som matar recap-cachen.** Skripten som väljer nästa serie och hämtar
+  avsnittsunderlag från TVmaze. De skriver inget i databasen; de sitter här som steget före
+  skrivarna ovan, och TVmaze-hämtaren lånar Wikipedia-hämtarens funktion för avstånd mellan anrop.
+  → `functions/scripts/recap-broaden-queue.mjs`, `functions/scripts/recap-broaden-queue.helpers.mjs`, `functions/scripts/recap-broaden-queue.helpers.test.mjs`, `functions/scripts/tvmaze-fetch.mjs`, `functions/scripts/tvmaze-fetch.helpers.mjs`, `functions/scripts/tvmaze-fetch.helpers.test.mjs`
 - **Vilken databas ett Admin-SDK-skript öppnar** (BIN-1107). Kontraktet som tvingar varje
   skript under functions/scripts att NAMNGE sitt projekt innan det öppnar en Firestore.
   Sätet följer storheten: det här avgör vems data ett skript läser och skriver, alltså
