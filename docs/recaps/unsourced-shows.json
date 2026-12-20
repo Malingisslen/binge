@@ -1096,5 +1096,17 @@
     "title": "Blood Sacrifice",
     "reason": "partial-coverage",
     "checkedAt": "2026-12-19T03:13:41.803Z"
+  },
+  {
+    "tmdbId": 220538,
+    "title": "Krigsseileren",
+    "reason": "partial-coverage",
+    "checkedAt": "2026-12-20T03:13:09.478Z"
+  },
+  {
+    "tmdbId": 210532,
+    "title": "A Storm for Christmas",
+    "reason": "partial-coverage",
+    "checkedAt": "2026-12-20T03:15:24.078Z"
   }
 ]
