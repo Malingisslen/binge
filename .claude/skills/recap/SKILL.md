@@ -11,7 +11,7 @@ Everything runs in-session on the Max subscription — 0 kr. No deploy needed; r
 are live the moment the upload finishes.
 
 **Model:** the recaps are written by the SESSION model (no API call is made). The
-cost-efficient choice is **Sonnet 5** — summarisation with good Swedish prose doesn't
+cost-efficient choice is **Sonnet 5.6** — summarisation with good Swedish prose doesn't
 need Opus/Fable, and Sonnet is far lighter on the subscription's usage limits. If the
 session is running a heavier model when /recap is invoked, tell Malin she can switch
 with `/model sonnet` first (or proceed if she says go). Whatever actually generates
