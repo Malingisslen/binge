@@ -1,8 +1,8 @@
 {
-  "lastRun": "2026-12-14",
+  "lastRun": "2026-12-21",
   "dossiersRefreshed": 0,
-  "worldWatchRoles": 1,
+  "worldWatchRoles": 3,
   "retroDue": false,
   "acceptRate": null,
-  "notes": "Dossier-staleness dir absent (expected, gitignored local state). World-watch: only Security Architect due this week (weekly); Legal/GDPR Counsel and DPO not due (monthly, next due 2026-12-16). Lean WebSearch pass: Next.js announced a scheduled security release for 2026-12-15 (tomorrow, 8 High + 1 Medium + 1 Low) but no advisory text published yet -- awareness only, re-check next cycle once it ships. Firebase JS SDK unchanged at 13.4.0. No ticket filed. bin-505-plan.md still has 22 unchecked boxes -- left in place. No other *-plan.md files to sweep. Retro not due (shakedown and full both already logged)."
+  "notes": "Dossier-staleness dir absent (expected, gitignored local state). World-watch: Security Architect (weekly) plus Legal/GDPR Counsel and DPO (monthly, both overdue since 2026-12-16) all lean-checked. Next.js Dec security release (16.5.2 fix) is already covered -- package-lock.json resolves 16.5.3. Firebase JS SDK 13.x changes don't apply (binge pins ^12.19.0). IMY breach-report rise and EU-US DPF appeal are informational only. No ticket filed. bin-505-plan.md still has 22 unchecked boxes -- left in place. No other *-plan.md files to sweep. Retro not due (shakedown + full both already logged)."
 }
