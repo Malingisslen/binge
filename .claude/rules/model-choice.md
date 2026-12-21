@@ -3,8 +3,8 @@
 Decided by Malin 2026-10-07; moved to Opus 5.6 and Sonnet 5.6 2026-12-21. The rule is to spend Opus where a wrong call is expensive and
 push reading down to cheaper models.
 
-- **The main session leads** on Opus 5.6 at medium effort: it decides, plans and writes
-  code where a mistake is costly. Do not move it to a smaller model.
+- **Threads start on Sonnet 5.6** (Malin 2026-12-21). Opus 5.6 leads, at medium effort, in the
+  areas listed below, where a mistake is costly.
 - **Reading goes to Haiku 5.5.** Code searches, CI and test logs, summaries, Linear
   lookups and reading old threads or long files go to `Explore` (Haiku) or an Agent call
   with `model: haiku`. Bring back the conclusion, not the dump.
