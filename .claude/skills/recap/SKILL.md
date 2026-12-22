@@ -114,9 +114,9 @@ un-regenerated season of tmdbId X" alongside the rest.
 
 A scheduled run told to use "bredd-läget" works through NEW shows, not ongoing ones:
 
-1. `node functions/scripts/recap-broaden-queue.mjs --limit 12` lists the next candidates
+1. `node functions/scripts/recap-broaden-queue.mjs --project binge-nu --limit 12` lists the next candidates
    (Nordic first, then British, American, large European; covered and unsourced shows already
-   removed). Take at most 8 shows with usable text; a show whose sources are too thin is
+   removed, read from Firestore because a scheduled session's repo files are reset after the run). Take at most 8 shows with usable text; a show whose sources are too thin is
    logged with `--unsourced` and replaced from the list, 24 checked at most.
 2. One agent per show, never two for the same tmdbId. Sources: Wikipedia in any language first
    (`wiki-fetch.mjs`), TVmaze via `tvmaze-fetch.mjs`, pooled per episode (see step 3).
@@ -160,7 +160,8 @@ single agent runs directly when Malin names exactly one show.
    **NEVER search wider into copyrighted recap sites** (Fandom usually 402-blocks
    WebFetch = licence unverifiable = skip). An episode with no usable source gets
    NO recap — log it:
-   `node functions/scripts/recap-upload.mjs --unsourced <tmdbId> "<title>" <reason>`
+   `node functions/scripts/recap-upload.mjs --unsourced <tmdbId> "<title>" <reason> --project binge-nu`
+   (`--project` is what makes the broad nightly queue skip it the next night; without it only the repo file is written)
    Reasons: `no-wiki` = no summary exists at all; `partial-coverage` = a summary
    exists but is too thin to paraphrase safely; `incompatible-license` = source
    found but not CC BY-SA. (The nearest-earlier fallback covers the gap in the UI.)
