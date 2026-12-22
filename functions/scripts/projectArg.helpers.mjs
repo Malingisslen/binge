@@ -37,8 +37,7 @@ export function projectFrom(argv) {
 /**
  * Why a run that is about to open a Firestore must not start, or null when it may.
  *
- * Callers that never open one (recap-upload.mjs's `--unsourced` mode only appends to a
- * local JSON file) must not consult this — demanding a project from a run that opens no
+ * Callers that never open one must not consult this — demanding a project from a run that opens no
  * database would refuse a command that is entirely safe.
  */
 export function projectRefusal(argv) {

@@ -8,7 +8,9 @@
 // `--project` is REQUIRED for every mode that opens a Firestore (BIN-1107). Application
 // Default Credentials carry whatever quota project the machine was set up for, so an
 // unnamed run can open a DIFFERENT project's database, succeed, and report nothing to do.
-// `--unsourced` is exempt: it only appends to a local JSON file and opens no database.
+// `--unsourced` is exempt: without `--project` it only appends to a local JSON file and opens
+// no database. With `--project` it also records the show in `recaps/unsourced-log`, so the
+// nightly job (whose repo files are reset) still skips it the next night.
 //
 // Input: a JSON array of generated recaps, TWO entry kinds in the same batch file:
 //   Boundary (default): { tmdbId, season, episode, text, textFull?, model, sources: [{name,url,license}] }
@@ -43,6 +45,7 @@ import { resolve } from 'node:path';
 import { initializeApp, applicationDefault } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { projectFrom, projectRefusal, stripProjectArgs } from './projectArg.helpers.mjs';
+import { UNSOURCED_LOG_DOC_ID } from './recap-broaden-queue.helpers.mjs';
 import {
   invalidRecapReason,
   invalidSeasonRecapReason,
@@ -96,6 +99,15 @@ async function updateIndex(db, tmdbId, boundaryKeys, seasonOnlySeasonsToAdd = []
   return mergedBoundaries;
 }
 
+async function logUnsourcedToFirestore(projectId, tmdbId, title, reason) {
+  initializeApp({ credential: applicationDefault(), projectId });
+  await getFirestore().doc(`recaps/${UNSOURCED_LOG_DOC_ID}`).set(
+    { shows: { [String(tmdbId)]: { title: String(title), reason: String(reason), checkedAt: new Date().toISOString() } } },
+    { merge: true },
+  );
+  console.log(`logged unsourced in Firestore (${projectId}): ${tmdbId}`);
+}
+
 function appendUnsourced(tmdbId, title, reason) {
   const list = existsSync(UNSOURCED_PATH) ? JSON.parse(readFileSync(UNSOURCED_PATH, 'utf8')) : [];
   if (!list.some((x) => x.tmdbId === tmdbId)) {
@@ -115,7 +127,13 @@ async function main() {
     const [, tmdbId, title, ...reason] = args;
     const id = Number(tmdbId);
     if (!Number.isInteger(id)) { console.error('--unsourced needs an integer tmdbId'); process.exit(1); }
-    appendUnsourced(id, title, reason.join(' '));
+    // `--project` may sit after the reason words; keep it out of the reason.
+    const projectAt = reason.indexOf('--project');
+    const projectId = projectAt === -1 ? undefined : projectFrom(reason);
+    const reasonText = (projectAt === -1 ? reason : reason.slice(0, projectAt)).join(' ');
+    if (projectAt !== -1 && !projectId) { console.error(projectRefusal(reason)); process.exit(1); }
+    appendUnsourced(id, title, reasonText);
+    if (projectId) await logUnsourcedToFirestore(projectId, id, title, reasonText);
     return;
   }
   // BIN-1107. Refuse before anything else a Firestore-opening mode does. `--unsourced`

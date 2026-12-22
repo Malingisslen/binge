@@ -125,6 +125,7 @@ describe('the refusal is wired into every script that opens a Firestore', () => 
   // the exit differ between them, so each entry carries its own.
   const WIRED = [
     ['recap-upload.mjs', 'projectRefusal\\(args\\)', 'console\\.error\\(refusal\\); process\\.exit\\(1\\);'],
+    ['recap-broaden-queue.mjs', 'projectRefusal\\(argv\\)', 'console\\.error\\(refusal\\); process\\.exit\\(1\\);'],
     ['recap-coverage-manifest.mjs', 'projectRefusal\\(argv\\)', 'console\\.error\\(refusal\\); process\\.exit\\(1\\);'],
     ['backfill-mirror-uid.mjs', 'refusalFor\\(argv\\)', 'console\\.log\\(refusal\\);\\s*return 1;'],
     ['restore-account.mjs', 'refusalFor\\(argv\\)', 'console\\.log\\(refusal\\);\\s*return 1;'],
@@ -144,7 +145,7 @@ describe('the refusal is wired into every script that opens a Firestore', () => 
       .map((f) => basename(f))
       .sort();
     expect(callers).toEqual(WIRED.map(([name]) => name).sort());
-    expect(WIRED.length).toBe(4);
+    expect(WIRED.length).toBe(5);
   });
 
   it.each(WIRED)('%s refuses and exits before opening Firestore', (name, call, exit) => {
