@@ -16,8 +16,8 @@ aldrig mot produktionsdatabasen. `run.mjs` bygger in tre lager och avbryter vid 
 1. Läser `src/lib/firebase/config.ts` och `db.ts` och kräver att de kopplar Auth :9099 och
    Firestore :8080 när `NEXT_PUBLIC_FIREBASE_USE_EMULATOR=true`. Saknas kopplingen: avbryt.
 2. Startar appen med påhittade Firebase-nycklar, så även ett kopplingsfel når ingen riktig databas.
-3. Webbläsaren blockerar och rapporterar anrop till Googles riktiga Firebase-adresser, och kräver
-   att konsolen visar båda emulatorraderna innan något annat klickas.
+3. Webbläsaren blockerar och rapporterar anrop till Googles riktiga Firebase-adresser. Efter registreringen kräver den
+   dessutom att konsolen visar båda emulatorraderna, annars avbryter den.
 
 Kör aldrig receptet för hand mot `npm run dev` utan emulatorflaggan, och peka aldrig något
 av stegen mot produktionsprojektet `binge-nu`. Receptet startar emulatorerna med
@@ -39,8 +39,8 @@ nyare Java). Är port 8080, 9099 eller 3199 upptagen avbryter skriptet i ställe
 
 ## Färdiga vägar
 
-- `add`: söker Ahsoka, väljer Följ, ser titeln i Mitt Binge, laddar om och ser den kvar.
-- `seen`: markerar filmen Ahsoka: Sabine's Loth-Cat som sedd, laddar om Mitt Binge och ser ett sedd-datum.
+- `add`: söker Ahsoka, väljer Följ, ser titeln i Mitt Binge i en ny inloggad webbläsare (tom cache, så den måste ligga i databasen).
+- `seen`: markerar filmen Ahsoka: Sabine's Loth-Cat som sedd, öppnar Filmer i en ny inloggad webbläsare och ser titeln med sedd-datum.
 - `streaming`: öppnar Game of Thrones och ser "streamas just nu på … i Sverige" samt "FINNS PÅ".
 
 ## Allt nytt eller ändrat klicktestas också

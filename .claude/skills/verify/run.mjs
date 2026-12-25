@@ -11,6 +11,7 @@
 import { spawn, execSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import net from 'node:net';
@@ -23,7 +24,8 @@ const USER = { name: 'Testa Verify', email: 'verify@example.test', password: 'Ve
 const ALL_PATHS = ['add', 'seen', 'streaming'];
 // Serie som finns förrenderad i dev (en serie utanför urvalet ger 500 med output: export).
 const STREAMING_TITLE = { path: '/tv/1399/', name: 'Game of Thrones' };
-const FORBIDDEN_HOSTS = /(^|\.)(firestore\.googleapis\.com|identitytoolkit\.googleapis\.com|securetoken\.googleapis\.com|firebaseio\.com|cloudfunctions\.net|run\.app)$/;
+// Allt Google-/Firebase-värdat utom typsnitt. Emulatorerna går mot 127.0.0.1 och berörs inte.
+const FORBIDDEN_HOSTS = /(^|\.)((?!fonts\.)[a-z0-9-]*\.?googleapis\.com|firebaseio\.com|firebaseapp\.com|cloudfunctions\.net|run\.app)$/;
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback; };
@@ -72,6 +74,7 @@ function start(cmd, argv, env, label) {
   child.stderr.on('data', (d) => { out += d; });
   child.tail = () => out.slice(-600);
   child.label = label;
+  child.on('error', (e) => { out += `\nkunde inte starta ${label}: ${e.message}`; child.failed = true; });
   children.push(child);
   return child;
 }
@@ -85,9 +88,9 @@ function stopAll() {
 }
 
 async function loadPlaywright() {
-  const req = createRequire(join(REPO, 'package.json'));
-  for (const resolver of [() => req.resolve('playwright'), () => createRequire(join(execSync('npm root -g').toString().trim(), 'x.js')).resolve('playwright')]) {
-    try { return (await import(`file://${resolver().replace(/\\/g, '/')}`)).default ?? (await import(`file://${resolver().replace(/\\/g, '/')}`)); } catch { /* prova nästa */ }
+  const roots = [() => createRequire(join(REPO, 'package.json')), () => createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))];
+  for (const make of roots) {
+    try { const mod = await import(pathToFileURL(make().resolve('playwright')).href); return mod.default ?? mod; } catch { /* prova nästa */ }
   }
   return abort('Playwright saknas. Kör: npm i -g playwright && npx playwright install chromium');
 }
@@ -116,26 +119,39 @@ async function addFromSearch(page, query, menuLabel) {
   await page.waitForTimeout(1500); // skrivningen går asynkront mot emulatorn
 }
 
-async function libraryRow(page, text) {
-  await page.goto(`${BASE}/my/all/`, { timeout: 60000 });
-  await page.reload();
-  const row = page.locator('tr', { hasText: text });
-  await row.first().waitFor({ timeout: 20000 });
-  return row.first();
+// Ny webbläsarkontext = tom IndexedDB-cache, så raden måste komma från emulatorn och inte
+// från en köad lokal skrivning som aldrig nådde servern.
+async function freshRow(env, url, text) {
+  const { ctx, page } = await env.newContext();
+  try {
+    await page.goto(`${BASE}/login/`, { timeout: 60000 });
+    await page.getByLabel('E-post').fill(USER.email);
+    await page.getByLabel('Lösenord').fill(USER.password);
+    await page.getByRole('button', { name: /^Logga in$/ }).last().click();
+    await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 30000 });
+    await page.goto(`${BASE}${url}`, { timeout: 60000 });
+    const row = page.locator('tr', { hasText: text }).first();
+    await row.waitFor({ timeout: 20000 });
+    return { cells: await row.locator('td').allInnerTexts(), shot: await page.screenshot() };
+  } finally {
+    await ctx.close();
+  }
 }
 
 const PATHS = {
-  async add(page) {
+  async add(page, env) {
     await addFromSearch(page, 'Ahsoka', 'Följ');
-    await libraryRow(page, 'Ahsoka');
-    return 'sökte Ahsoka, valde Följ, titeln fanns kvar i Mitt Binge efter omladdning';
+    const { shot } = await freshRow(env, '/my/all/', 'Ahsoka');
+    env.lastShot = shot;
+    return 'sökte Ahsoka, valde Följ, titeln fanns i Mitt Binge för en ny inloggad webbläsare (sparad i databasen, inte bara lokalt)';
   },
-  async seen(page) {
+  async seen(page, env) {
     await addFromSearch(page, "Ahsoka: Sabine's Loth-Cat", 'Sedd');
-    const row = await libraryRow(page, 'Loth-Cat');
-    const cells = await row.locator('td').allInnerTexts();
-    if (!cells.some((c) => /\d{1,2} \p{L}{3}/u.test(c.trim()) && c !== cells[0])) abort(`titeln saknar sedd-datum efter omladdning: ${cells.join(' | ')}`);
-    return 'markerade filmen Sabine\'s Loth-Cat som sedd, markeringen med datum fanns kvar efter omladdning';
+    // /my/films/ är sedda filmer: Tillagd-kolumnen är dold där, så en datumcell är sedd-datumet.
+    const { cells, shot } = await freshRow(env, '/my/films/', 'Loth-Cat');
+    env.lastShot = shot;
+    if (!cells.some((c, i) => i > 0 && /\d{1,2} \p{L}{3}/u.test(c.trim()))) abort(`titeln står i Filmer men saknar sedd-datum: ${cells.join(' | ')}`);
+    return 'markerade filmen Sabine\'s Loth-Cat som sedd, den stod i Filmer med sedd-datum för en ny inloggad webbläsare';
   },
   async streaming(page) {
     await page.goto(`${BASE}${STREAMING_TITLE.path}`, { timeout: 180000 });
@@ -153,7 +169,11 @@ async function main() {
   mkdirSync(shotDir, { recursive: true });
   guardSource();
 
-  for (const port of [8080, 9099, PORT]) if (await portBusy(port)) abort(`port ${port} är upptagen. Stoppa det som kör där först, så vi vet att testet går mot en tom emulator.`);
+  for (const port of [8080, 9099, PORT]) {
+    // En just stoppad körning kan hålla porten några sekunder till.
+    for (let i = 0; i < 15 && (await portBusy(port)); i++) await new Promise((r) => setTimeout(r, 1000));
+    if (await portBusy(port)) abort(`port ${port} är upptagen. Stoppa det som kör där först, så vi vet att testet går mot en tom emulator.`);
+  }
 
   const agents = join(REPO, 'AGENTS.md');
   const agentsBefore = existsSync(agents) ? readFileSync(agents, 'utf8') : null; // next dev skriver om den
@@ -175,23 +195,33 @@ async function main() {
   try {
     await waitFor('http://127.0.0.1:8080/', 90000, 'Firestore-emulatorn').catch((e) => abort(`${e.message}\n${emu.tail()}`));
     await waitFor('http://127.0.0.1:9099/', 30000, 'Auth-emulatorn');
-    if (!process.env.NEXT_PUBLIC_TMDB_API_KEY) abort('NEXT_PUBLIC_TMDB_API_KEY saknas i miljön (sök och streamingdata hämtas från TMDB).');
+    const envFile = existsSync(join(REPO, '.env.local')) ? readFileSync(join(REPO, '.env.local'), 'utf8') : '';
+    if (!process.env.NEXT_PUBLIC_TMDB_API_KEY && !/^NEXT_PUBLIC_TMDB_API_KEY=\S+/m.test(envFile)) abort('NEXT_PUBLIC_TMDB_API_KEY saknas i miljön och i .env.local (sök och streamingdata hämtas från TMDB).');
     log('startar appen (next dev) mot emulatorerna');
     const dev = start('npx', ['next', 'dev', '-p', String(PORT)], guardEnv, 'appen');
     await waitFor(`${BASE}/login/`, 240000, 'appen').catch((e) => abort(`${e.message}\n${dev.tail()}`));
 
     const { chromium } = await loadPlaywright();
     const browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     const logs = [];
     const blocked = [];
-    page.on('console', (m) => logs.push(m.text()));
-    page.on('pageerror', (e) => logs.push(`PAGEERROR ${e.message}`));
-    await page.route('**/*', (route) => {
-      const host = new URL(route.request().url()).hostname;
-      if (FORBIDDEN_HOSTS.test(host)) { blocked.push(host); return route.abort(); }
-      return route.continue();
-    });
+    // Spärren sitter på kontexten, så den gäller varje flik och popup i den.
+    const env = {
+      lastShot: null,
+      async newContext() {
+        const ctx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
+        await ctx.route('**/*', (route) => {
+          const host = new URL(route.request().url()).hostname;
+          if (FORBIDDEN_HOSTS.test(host)) { blocked.push(host); return route.abort(); }
+          return route.continue();
+        });
+        const page = await ctx.newPage();
+        page.on('console', (m) => logs.push(m.text()));
+        page.on('pageerror', (e) => logs.push(`PAGEERROR ${e.message}`));
+        return { ctx, page };
+      },
+    };
+    const { page } = await env.newContext();
     const done = [];
     const shots = [];
     try {
@@ -205,10 +235,12 @@ async function main() {
         log('bekräftat i webbläsaren: Auth :9099 och Firestore :8080, inga anrop till Googles Firebase');
       }
       for (const p of paths) {
-        const what = await PATHS[p](page);
+        env.lastShot = null;
+        const what = await PATHS[p](page, env);
         if (blocked.length) abort(`appen försökte nå ${blocked[0]} (produktion). Avbryter.`);
         const shot = join(shotDir, `verify-${p}.png`);
-        await page.screenshot({ path: shot });
+        if (env.lastShot) writeFileSync(shot, env.lastShot);
+        else await page.screenshot({ path: shot });
         shots.push(shot);
         done.push(`${p}: ${what}`);
         log(`OK ${p}`);
@@ -227,6 +259,8 @@ async function main() {
     if (agentsBefore !== null && readFileSync(agents, 'utf8') !== agentsBefore) writeFileSync(agents, agentsBefore);
   }
 }
+
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stopAll(); process.exit(130); });
 
 main().catch((e) => {
   stopAll();
