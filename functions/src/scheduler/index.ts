@@ -32,7 +32,7 @@ import { runScheduledRetentionCleanup } from '../retentionCleanup';
 import { runCineasternaCatalogSync } from '../cineasterna';
 import { runReclaimOrphanFollows } from '../reclaimOrphanFollows';
 import { runScheduledTmdbFieldsSweep } from '../tmdbTosSweep';
-import { runLeavingRollup } from '../leavingRollup';
+import { runLeavingRollup, notifyAdminLeavingIncomplete, INCOMPLETE_ALERT_RUNS } from '../leavingRollup';
 import { runWeeklyDigestNotify } from '../weeklyDigest';
 import { runMonthlyBillNotify } from '../monthlyBillNotify';
 import {
@@ -78,7 +78,12 @@ const PERIODIC_TASKS: readonly DispatchTask[] = [
   { name: 'reclaimOrphanFollows', run: runReclaimOrphanFollows, isDue: everyHours(168) },
   { name: 'cineasternaCatalogSync', run: runCineasternaCatalogSync, isDue: everyHours(168) },
   { name: 'tmdbFieldsSweep', run: runScheduledTmdbFieldsSweep, isDue: everyHours(720) },
-  { name: 'leavingRollup', run: runLeavingRollup, isDue: everyHours(LEAVING_CADENCE_HOURS) },
+  {
+    name: 'leavingRollup',
+    run: runLeavingRollup,
+    isDue: everyHours(LEAVING_CADENCE_HOURS),
+    alertAfterIncomplete: { runs: INCOMPLETE_ALERT_RUNS, notify: notifyAdminLeavingIncomplete },
+  },
   { name: 'weeklyDigestNotify', run: runWeeklyDigestNotify, isDue: onWeekday(WEEKDAY_MONDAY) },
   { name: 'monthlyBillNotify', run: runMonthlyBillNotify, isDue: onDayOfMonth(1) },
 ];
