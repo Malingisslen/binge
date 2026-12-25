@@ -19,10 +19,10 @@ import { MAX_PAGES } from './config';
 // account. Both now come from one admin-free module.
 import { MOTN_HOST, redactVendorBody } from '../util/motnVendor';
 
-// BIN-543: 18, not 20 — sized so a worst-case run (every run maxes this out)
-// still survives the full ~31-day cycle under the new 96h cadence, see the
-// arithmetic proof on LEAVING_HARD_CYCLE_CAP in index.ts (18 × 8 runs = 144 ≤
-// 150). 25 changes/page → up to 450 expiring titles per run; still ample for SE/31d.
+// 24 pages × 25 changes = up to 600 expiring changes per run. Sized so a worst-case
+// run (every run maxes this out) still fits the ~31-day cycle at the 144h cadence:
+// 24 × 6 runs = 144 ≤ 150, see the arithmetic proof on LEAVING_HARD_CYCLE_CAP in
+// index.ts.
 // Lives in ./config.ts (admin-free) so motnChanges.test.ts can import it
 // without transitively pulling in this file's 'firebase-functions/v2' import
 // — that import isn't resolvable under the root CI vitest toolchain's `npm
