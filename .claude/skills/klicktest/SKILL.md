@@ -1,9 +1,9 @@
 ---
-name: verify
+name: klicktest
 description: Click-test a change in the running Binge app against local Firebase emulators before every commit, except changes that touch only docs or tests. Aborts unless the app provably points at the emulators.
 ---
 
-# verify: prova ändringen i den körande appen före commit
+# klicktest: prova ändringen i den körande appen före commit
 
 Körs före varje commit utom när ändringen bara rör dokumentation eller tester. Den ersätter
 inga tester och inga commit-spärrar: typkontroll, lint, tester och granskarna gäller som förut.
@@ -27,7 +27,7 @@ med tom data varje gång, så testanvändaren skapas på nytt genom den riktiga 
 ## Köra
 
 ```bash
-node .claude/skills/verify/run.mjs --paths add,seen,streaming
+node .claude/skills/klicktest/run.mjs --paths add,seen,streaming
 ```
 
 Välj bara de vägar ändringen rör. Behov: Java, Node, Playwright (finns det inte repot:
