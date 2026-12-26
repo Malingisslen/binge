@@ -15,4 +15,10 @@ describe('compareTitles', () => {
     expect(compareTitles('...', '...')).toBe(0);
     expect(['B', '!!!', 'A'].sort(compareTitles)).toEqual(['!!!', 'A', 'B']);
   });
+
+  it('kraschar inte när en titel saknas och lägger den först', () => {
+    expect(compareTitles(undefined, 'A')).toBeLessThan(0);
+    expect(compareTitles('A', null)).toBeGreaterThan(0);
+    expect(compareTitles(undefined, null)).toBe(0);
+  });
 });
