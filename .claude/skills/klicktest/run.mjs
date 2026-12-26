@@ -22,6 +22,8 @@ const PORT = 3199;
 const BASE = `http://localhost:${PORT}`;
 const USER = { name: 'Testa Verify', email: 'verify@example.test', password: 'Verify-Pass-2026!' };
 const ALL_PATHS = ['add', 'seen', 'streaming'];
+// Körs bara när ändringen rör sortering av titlar; ingår inte i standardurvalet.
+const EXTRA_PATHS = ['saknadtitel'];
 // Serie som finns förrenderad i dev (en serie utanför urvalet ger 500 med output: export).
 const STREAMING_TITLE = { path: '/tv/1399/', name: 'Game of Thrones' };
 // Allt Google-/Firebase-värdat utom typsnitt. Emulatorerna går mot 127.0.0.1 och berörs inte.
@@ -153,6 +155,31 @@ const PATHS = {
     if (!cells.some((c, i) => i > 0 && /\d{1,2} \p{L}{3}/u.test(c.trim()))) abort(`titeln står i Filmer men saknar sedd-datum: ${cells.join(' | ')}`);
     return 'markerade filmen Sabine\'s Loth-Cat som sedd, den stod i Filmer med sedd-datum för en ny inloggad webbläsare';
   },
+  // Ett watchlist-dokument utan title (äldre eller importerat) ska inte fälla sorteringen på titel.
+  async saknadtitel(page, env) {
+    await addFromSearch(page, 'Ahsoka', 'Följ');
+    const fs = 'http://127.0.0.1:8080/v1/projects/' + PROJECT + '/databases/(default)/documents';
+    const auth = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key';
+    const uid = (await (await fetch(auth, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: USER.email, password: USER.password, returnSecureToken: true }) })).json()).localId;
+    if (!uid) abort('hittade inte testanvändaren i Auth-emulatorn');
+    const headers = { Authorization: 'Bearer owner', 'content-type': 'application/json' }; // emulatorns admin, kringgår reglerna
+    const list = await (await fetch(`${fs}/users/${uid}/watchlist`, { headers })).json();
+    const src = list.documents?.[0];
+    if (!src) abort('Ahsoka låg inte i databasen att kopiera från');
+    const fields = { ...src.fields };
+    delete fields.title;
+    const id = 'movie_999999';
+    if (fields.tmdbId) fields.tmdbId = { integerValue: '999999' };
+    const res = await fetch(`${fs}/users/${uid}/watchlist/${id}`, { method: 'PATCH', headers, body: JSON.stringify({ fields }) });
+    if (!res.ok) abort(`kunde inte skriva dokumentet utan titel: ${res.status}`);
+    await page.goto(`${BASE}/my/all/`, { timeout: 60000 });
+    await page.getByText('Ahsoka').first().waitFor({ timeout: 30000 });
+    await page.getByRole('button', { name: /^Titel/ }).first().click();
+    await page.waitForTimeout(1500);
+    await page.getByText('Ahsoka').first().waitFor({ timeout: 5000 });
+    env.lastShot = await page.screenshot();
+    return 'lade till ett dokument utan titel, sorterade Mitt Binge på titel och sidan visade listan utan fel';
+  },
   async streaming(page) {
     await page.goto(`${BASE}${STREAMING_TITLE.path}`, { timeout: 180000 });
     const body = page.locator('body');
@@ -165,7 +192,7 @@ const PATHS = {
 
 // --- Huvudflöde ------------------------------------------------------------------
 async function main() {
-  for (const p of paths) if (!PATHS[p]) abort(`okänd väg "${p}" (finns: ${ALL_PATHS.join(', ')})`);
+  for (const p of paths) if (!PATHS[p]) abort(`okänd väg "${p}" (finns: ${[...ALL_PATHS, ...EXTRA_PATHS].join(', ')})`);
   mkdirSync(shotDir, { recursive: true });
   guardSource();
 
@@ -237,6 +264,8 @@ async function main() {
       for (const p of paths) {
         env.lastShot = null;
         const what = await PATHS[p](page, env);
+        const crash = logs.filter((l) => l.startsWith('PAGEERROR')).pop();
+        if (p === 'saknadtitel' && crash) abort(`sidan kraschade: ${crash.slice(0, 200)}`);
         if (blocked.length) abort(`appen försökte nå ${blocked[0]} (produktion). Avbryter.`);
         const shot = join(shotDir, `verify-${p}.png`);
         if (env.lastShot) writeFileSync(shot, env.lastShot);
