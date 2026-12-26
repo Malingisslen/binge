@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Klicktest av appen mot lokala Firebase-emulatorer. Körs av färdigheten verify.
-// Usage: node .claude/skills/verify/run.mjs [--paths add,seen,streaming] [--shots <dir>] [--keep]
+// Klicktest av appen mot lokala Firebase-emulatorer. Körs av färdigheten klicktest.
+// Usage: node .claude/skills/klicktest/run.mjs [--paths add,seen,streaming] [--shots <dir>] [--keep]
 //
 // Säkerhetsmodellen i tre lager, så ett fel i ett lager aldrig når produktionsdatan:
 //   1. Källkoden granskas först: config.ts och db.ts måste koppla emulatorerna.
