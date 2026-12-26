@@ -44,6 +44,12 @@ describe('runLeavingRollup outcome (dispatcher must not count a stale list as su
     expect(await runLeavingRollup()).toBe('incomplete');
   });
 
+  it('logs whether the page cap was hit, so the cap can be sized from the log', async () => {
+    h.fetch.mockResolvedValue({ changes: [], shows: {}, rateLimited: false, pagesFetched: 24, complete: false, hitPageCap: true });
+    await runLeavingRollup();
+    expect(h.logger.warn).toHaveBeenCalledWith(expect.stringContaining('did not complete'), expect.objectContaining({ hitPageCap: true }));
+  });
+
   it("returns 'incomplete' when there is no API key (fetch returns null)", async () => {
     h.fetch.mockResolvedValue(null);
     expect(await runLeavingRollup()).toBe('incomplete');
