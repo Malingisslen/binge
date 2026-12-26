@@ -5,6 +5,10 @@ function sortKey(title: string): string {
   return title.replace(/^[^\p{L}\p{N}]+/u, '') || title;
 }
 
-export function compareTitles(a: string, b: string): number {
-  return sortKey(a).localeCompare(sortKey(b), 'sv') || a.localeCompare(b, 'sv');
+// Firestore documents are not validated on read, and an older or imported one can lack its
+// title; a sort that throws takes the whole list view down, so a missing title sorts as empty.
+export function compareTitles(a: string | null | undefined, b: string | null | undefined): number {
+  const x = a ?? '';
+  const y = b ?? '';
+  return sortKey(x).localeCompare(sortKey(y), 'sv') || x.localeCompare(y, 'sv');
 }
