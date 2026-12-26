@@ -70,7 +70,7 @@ export async function fetchExpiringChanges(
   fromSec: number,
   toSec: number,
   canFetchPage: () => Promise<boolean>,
-): Promise<{ changes: ChangeItem[]; shows: Record<string, ShowRef>; rateLimited: boolean; pagesFetched: number; complete: boolean } | null> {
+): Promise<{ changes: ChangeItem[]; shows: Record<string, ShowRef>; rateLimited: boolean; pagesFetched: number; complete: boolean; hitPageCap: boolean } | null> {
   const key = process.env.MOTN_API_KEY;
   if (!key) {
     logger.error('leavingRollup: MOTN_API_KEY not set');
@@ -107,7 +107,7 @@ export async function fetchExpiringChanges(
       });
     } catch (err) {
       logger.warn('leavingRollup: changes fetch failed', err);
-      return { changes, shows, rateLimited, pagesFetched, complete };
+      return { changes, shows, rateLimited, pagesFetched, complete, hitPageCap: false };
     }
     if (res.status === 429) {
       logger.warn('leavingRollup: MOTN 429 rate-limited');
@@ -137,7 +137,7 @@ export async function fetchExpiringChanges(
       } else {
         logger.warn(`leavingRollup: changes -> ${res.status}`, detail);
       }
-      return { changes, shows, rateLimited, pagesFetched, complete };
+      return { changes, shows, rateLimited, pagesFetched, complete, hitPageCap: false };
     }
 
     pagesFetched += 1;
@@ -166,5 +166,5 @@ export async function fetchExpiringChanges(
     cursor = json.nextCursor;
   }
 
-  return { changes, shows, rateLimited, pagesFetched, complete };
+  return { changes, shows, rateLimited, pagesFetched, complete, hitPageCap: !complete && !rateLimited && pagesFetched >= MAX_PAGES };
 }

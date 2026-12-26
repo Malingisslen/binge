@@ -65,7 +65,7 @@ export const INCOMPLETE_ALERT_RUNS = 2;
 export async function notifyAdminLeavingIncomplete(): Promise<boolean> {
   return sendAdminSystemNotification(
     '"Vad försvinner": listan har inte uppdaterats',
-    `leavingRollup har inte hämtat hela listan ${INCOMPLETE_ALERT_RUNS} körningar i rad. Sidorna visar den senaste kompletta listan. Se loggen "run did not complete a full pagination pass".`,
+    `leavingRollup har inte hämtat hela listan ${INCOMPLETE_ALERT_RUNS} körningar i rad. Sidorna visar den senaste kompletta listan.`,
   );
 }
 
@@ -157,6 +157,8 @@ async function runLeavingRollupOnce(): Promise<'incomplete' | void> {
   if (!result.complete) {
     logger.warn('leavingRollup: run did not complete a full pagination pass — leaving previous rollup intact', {
       motnCycle, rateLimited: result.rateLimited, pagesFetched: result.pagesFetched, changesFetched: result.changes.length,
+      // true = the vendor still had pages when MAX_PAGES ran out, so the cap is too small for the list.
+      hitPageCap: result.hitPageCap,
     });
     return 'incomplete';
   }
