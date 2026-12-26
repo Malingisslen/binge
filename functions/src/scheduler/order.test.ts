@@ -19,3 +19,20 @@ describe('DAILY_TASKS order', () => {
     expect(dailyNames.indexOf('streamingOffersRefresh')).toBeLessThan(dailyNames.indexOf('availableNotify'));
   });
 });
+
+describe('PERIODIC_TASKS wiring', () => {
+  const periodicBlock = src.slice(src.indexOf('const PERIODIC_TASKS'), src.indexOf('function firestoreIo'));
+  const leavingStart = periodicBlock.indexOf("name: 'leavingRollup'");
+  const leavingEntry = periodicBlock.slice(leavingStart, periodicBlock.indexOf('\n  },', leavingStart));
+
+  it('finds the leavingRollup entry', () => {
+    expect(leavingStart).toBeGreaterThan(-1);
+    expect(leavingEntry.length).toBeGreaterThan(0);
+  });
+  it('tells the admin when leavingRollup stays incomplete', () => {
+    expect(leavingEntry).toContain('alertAfterIncomplete: { runs: INCOMPLETE_ALERT_RUNS, notify: notifyAdminLeavingIncomplete }');
+  });
+  it('paces leavingRollup by its own cadence constant', () => {
+    expect(leavingEntry).toContain('isDue: everyHours(LEAVING_CADENCE_HOURS)');
+  });
+});

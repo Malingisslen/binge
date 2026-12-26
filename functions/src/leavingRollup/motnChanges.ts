@@ -19,10 +19,10 @@ import { MAX_PAGES } from './config';
 // account. Both now come from one admin-free module.
 import { MOTN_HOST, redactVendorBody } from '../util/motnVendor';
 
-// BIN-543: 18, not 20 — sized so a worst-case run (every run maxes this out)
-// still survives the full ~31-day cycle under the new 96h cadence, see the
-// arithmetic proof on LEAVING_HARD_CYCLE_CAP in index.ts (18 × 8 runs = 144 ≤
-// 150). 25 changes/page → up to 450 expiring titles per run; still ample for SE/31d.
+// 24 pages × 25 changes = up to 600 expiring changes per run. Sized so a worst-case
+// run (every run maxes this out) still fits the ~31-day cycle at the 144h cadence:
+// 24 × 6 runs = 144 ≤ 150, see the arithmetic proof on LEAVING_HARD_CYCLE_CAP in
+// index.ts.
 // Lives in ./config.ts (admin-free) so motnChanges.test.ts can import it
 // without transitively pulling in this file's 'firebase-functions/v2' import
 // — that import isn't resolvable under the root CI vitest toolchain's `npm
@@ -70,7 +70,7 @@ export async function fetchExpiringChanges(
   fromSec: number,
   toSec: number,
   canFetchPage: () => Promise<boolean>,
-): Promise<{ changes: ChangeItem[]; shows: Record<string, ShowRef>; rateLimited: boolean; pagesFetched: number; complete: boolean } | null> {
+): Promise<{ changes: ChangeItem[]; shows: Record<string, ShowRef>; rateLimited: boolean; pagesFetched: number; complete: boolean; hitPageCap: boolean } | null> {
   const key = process.env.MOTN_API_KEY;
   if (!key) {
     logger.error('leavingRollup: MOTN_API_KEY not set');
@@ -107,7 +107,7 @@ export async function fetchExpiringChanges(
       });
     } catch (err) {
       logger.warn('leavingRollup: changes fetch failed', err);
-      return { changes, shows, rateLimited, pagesFetched, complete };
+      return { changes, shows, rateLimited, pagesFetched, complete, hitPageCap: false };
     }
     if (res.status === 429) {
       logger.warn('leavingRollup: MOTN 429 rate-limited');
@@ -137,7 +137,7 @@ export async function fetchExpiringChanges(
       } else {
         logger.warn(`leavingRollup: changes -> ${res.status}`, detail);
       }
-      return { changes, shows, rateLimited, pagesFetched, complete };
+      return { changes, shows, rateLimited, pagesFetched, complete, hitPageCap: false };
     }
 
     pagesFetched += 1;
@@ -166,5 +166,5 @@ export async function fetchExpiringChanges(
     cursor = json.nextCursor;
   }
 
-  return { changes, shows, rateLimited, pagesFetched, complete };
+  return { changes, shows, rateLimited, pagesFetched, complete, hitPageCap: !complete && !rateLimited && pagesFetched >= MAX_PAGES };
 }

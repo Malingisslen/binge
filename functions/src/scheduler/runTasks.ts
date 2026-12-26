@@ -10,6 +10,10 @@ export interface TaskStatus {
   lastStartedAt?: number;
   lastOkAt?: number;
   lastErrorAt?: number;
+  /** A run that finished without doing its job (e.g. a pagination pass that ran out of pages). Not a success and not an error. */
+  lastIncompleteAt?: number;
+  /** Incomplete runs in a row; reset to 0 by the next real success. */
+  incompleteStreak?: number;
   /** The error's class only: messages can carry document paths, and this doc has no per-user deletion path. */
   lastError?: string;
 }
@@ -19,11 +23,18 @@ export interface DueContext {
   /** Stockholm calendar day, `YYYY-MM-DD` (same id the tasks use for their own dedup). */
   dayId: string;
   lastOkAt: number | undefined;
+  /** Latest finished attempt, complete or not. Cadence counts this, so an incomplete run is not retried early and does not burn a vendor quota. */
+  lastAttemptAt?: number;
 }
+
+/** What a task returns when it ran but did not finish its job. */
+export type TaskOutcome = void | 'incomplete';
 
 export interface DispatchTask {
   name: string;
-  run: () => Promise<void>;
+  run: () => Promise<TaskOutcome>;
+  /** Called once, when this many incomplete runs in a row have been seen. */
+  alertAfterIncomplete?: { runs: number; notify: () => Promise<unknown> };
   /** Omitted = due on every dispatch. */
   isDue?: (ctx: DueContext) => boolean;
 }
@@ -43,6 +54,8 @@ export interface DispatchResult {
   ran: string[];
   notDue: string[];
   failed: string[];
+  /** Ran to the end but did not do its job; neither success nor failure. */
+  incomplete: string[];
   /** Left unrun because the invocation had spent its time budget. */
   skipped: string[];
 }
@@ -55,9 +68,12 @@ const HOUR_MS = 3_600_000;
  */
 const CADENCE_SLACK_MS = HOUR_MS;
 
-/** Due when at least `hours` have passed since the last success (or it never succeeded). */
+/** Due when at least `hours` have passed since the last finished attempt, or it never ran. */
 export function everyHours(hours: number): (ctx: DueContext) => boolean {
-  return ({ nowMs, lastOkAt }) => lastOkAt === undefined || nowMs - lastOkAt >= hours * HOUR_MS - CADENCE_SLACK_MS;
+  return ({ nowMs, lastOkAt, lastAttemptAt }) => {
+    const last = Math.max(lastOkAt ?? -Infinity, lastAttemptAt ?? -Infinity);
+    return last === -Infinity || nowMs - last >= hours * HOUR_MS - CADENCE_SLACK_MS;
+  };
 }
 
 /** Stockholm weekday of a `YYYY-MM-DD` day id, 0 = Sunday … 6 = Saturday. */
@@ -80,7 +96,7 @@ export async function runTasks(
   budgetMs: number,
 ): Promise<DispatchResult> {
   const startMs = io.now();
-  const result: DispatchResult = { ran: [], notDue: [], failed: [], skipped: [] };
+  const result: DispatchResult = { ran: [], notDue: [], failed: [], incomplete: [], skipped: [] };
 
   let statuses: Record<string, TaskStatus> = {};
   try {
@@ -93,7 +109,13 @@ export async function runTasks(
 
   for (const task of tasks) {
     const nowMs = io.now();
-    const ctx: DueContext = { nowMs, dayId: io.dayId(nowMs), lastOkAt: statuses[task.name]?.lastOkAt };
+    const status = statuses[task.name];
+    const ctx: DueContext = {
+      nowMs,
+      dayId: io.dayId(nowMs),
+      lastOkAt: status?.lastOkAt,
+      lastAttemptAt: status?.lastIncompleteAt,
+    };
     if (task.isDue && !task.isDue(ctx)) {
       result.notDue.push(task.name);
       continue;
@@ -105,9 +127,17 @@ export async function runTasks(
     }
     await recordStatus(io, task.name, { lastStartedAt: nowMs });
     try {
-      await task.run();
-      result.ran.push(task.name);
-      await recordStatus(io, task.name, { lastOkAt: io.now() });
+      const outcome = await task.run();
+      if (outcome === 'incomplete') {
+        result.incomplete.push(task.name);
+        const streak = (status?.incompleteStreak ?? 0) + 1;
+        io.log.error(`dispatch: ${task.name} incomplete (${streak} in a row)`);
+        await recordStatus(io, task.name, { lastIncompleteAt: io.now(), incompleteStreak: streak });
+        await alertOnStreak(io, task, streak);
+      } else {
+        result.ran.push(task.name);
+        await recordStatus(io, task.name, { lastOkAt: io.now(), incompleteStreak: 0 });
+      }
     } catch (err) {
       result.failed.push(task.name);
       io.log.error(`dispatch: ${task.name} failed`, err);
@@ -125,5 +155,16 @@ async function recordStatus(io: DispatchIo, task: string, patch: TaskStatus): Pr
     await io.writeStatus(task, patch);
   } catch (err) {
     io.log.error(`dispatch: status write for ${task} failed`, err);
+  }
+}
+
+/** Fires exactly once per streak, so a job stuck for weeks sends one message, not one per run. */
+async function alertOnStreak(io: DispatchIo, task: DispatchTask, streak: number): Promise<void> {
+  if (!task.alertAfterIncomplete || streak !== task.alertAfterIncomplete.runs) return;
+  try {
+    const sent = await task.alertAfterIncomplete.notify();
+    if (sent === false) io.log.error(`dispatch: alert for ${task.name} was not sent`);
+  } catch (err) {
+    io.log.error(`dispatch: alert for ${task.name} failed`, err);
   }
 }

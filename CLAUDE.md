@@ -18,6 +18,9 @@
   plans, reviews, audits, research — is written as one self-contained HTML page instead
   of printed. Locally: write it under `C:/Users/malla/claude-reports/binge/` and open it.
   In a cloud or phone session: publish it as an Artifact and give her the link.
+- **Click-test before commit.** Every change to the app, except ones that touch only docs or
+  tests, is click-tested with the `klicktest` skill (`.claude/skills/klicktest/SKILL.md`)
+  against the local emulators, never production, before it is committed.
 - **Minimize running costs.** Firebase is Blaze with a 25 SEK/mån cap. Flag anything
   that would add a paid service.
 - **Testing honesty.** Tests prove intended behavior. Never weaken, skip, or rewrite

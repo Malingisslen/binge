@@ -1,5 +1,5 @@
 /**
- * BIN-178 — "vad försvinner" rollup. onSchedule every 96h (BIN-543, europe-west1
+ * BIN-178 — "vad försvinner" rollup. run every 144h by periodicDispatch (BIN-543, europe-west1
  * — was daily until a MOTN vendor-quota rework made a slower cadence necessary,
  * see the LEAVING_HARD_CYCLE_CAP comment below). Queries
  * MOTN's /changes endpoint for what's EXPIRING in SE within ~31 days (the right
@@ -37,19 +37,19 @@ const WINDOW_DAYS = 31; // MOTN caps the changes window at 31 days ahead
 // (some titles expired before publish, others that entered the window on a
 // later day never fetched at all) — worse than the "stale sometimes" status
 // quo this was meant to fix. Built the simpler alternative instead: run LESS
-// OFTEN (CADENCE_HOURS=96 instead of daily, see ./config.ts) so each run's
+// OFTEN (CADENCE_HOURS=144 instead of daily, see ./config.ts) so each run's
 // existing single-day full-or-nothing pass (unchanged `complete` semantics,
 // see below) gets more of the cycle budget per attempt without ever needing
 // to remember state across runs. Arithmetic (pinned as a live import in
 // motnChanges.test.ts, not just this comment — test review, 2026-07-18):
-// MAX_PAGES(18) × ceil(31 days × 24h / CADENCE_HOURS) = 18 × 8 = 144 ≤
+// MAX_PAGES(24) × ceil(31 days × 24h / CADENCE_HOURS) = 24 × 6 = 144 ≤
 // LEAVING_HARD_CYCLE_CAP(150) — survives the full ~31-day cycle even in the
 // worst case (every single run maxes out MAX_PAGES), mirroring streamingOffers'
 // own PER_RUN_SELECT × cycle-length ≤ cap proof. LEAVING_HARD_CYCLE_CAP and
 // CADENCE_HOURS live in ./config.ts (admin-free) specifically so the test can
 // import the REAL values instead of hand-duplicating them.
 
-/** Cloud Scheduler is at-least-once; skip if we already ran within the last 20 hours (mirrors streamingOffersRefresh — this doesn't need to scale with the 96h cadence, it only guards against a same-trigger-instant retry). */
+/** Cloud Scheduler is at-least-once; skip if we already ran within the last 20 hours (mirrors streamingOffersRefresh — this doesn't need to scale with the 144h cadence, it only guards against a same-trigger-instant retry). */
 const IDEMPOTENCY_WINDOW_MS = 20 * 60 * 60 * 1000;
 
 async function notifyAdminLeavingStale(): Promise<boolean> {
@@ -59,7 +59,33 @@ async function notifyAdminLeavingStale(): Promise<boolean> {
   );
 }
 
-export async function runLeavingRollup(): Promise<void> {
+/** Number of incomplete runs in a row after which the admin is told (one message per streak). */
+export const INCOMPLETE_ALERT_RUNS = 2;
+
+export async function notifyAdminLeavingIncomplete(): Promise<boolean> {
+  return sendAdminSystemNotification(
+    '"Vad försvinner": listan har inte uppdaterats',
+    `leavingRollup har inte hämtat hela listan ${INCOMPLETE_ALERT_RUNS} körningar i rad. Sidorna visar den senaste kompletta listan.`,
+  );
+}
+
+/**
+ * 'incomplete' = the run did not publish a fresh list, so the dispatcher must not
+ * count it as a success (see scheduler/runTasks.ts). A skipped duplicate retry
+ * returns normally: the run it duplicates already reported its own outcome.
+ */
+export async function runLeavingRollup(): Promise<'incomplete' | void> {
+  try {
+    return await runLeavingRollupOnce();
+  } catch (err) {
+    // Vendor quota may already be spent by now. A throw would make the dispatcher
+    // retry tomorrow at up to MAX_PAGES a day; 'incomplete' keeps the 144h cadence.
+    logger.error('leavingRollup: run threw — treated as incomplete', err);
+    return 'incomplete';
+  }
+}
+
+async function runLeavingRollupOnce(): Promise<'incomplete' | void> {
   const db = getFirestore();
   const nowMs = Date.now();
   const nowSec = Math.floor(nowMs / 1000);
@@ -99,7 +125,7 @@ export async function runLeavingRollup(): Promise<void> {
     logger.warn('leavingRollup: MOTN cycle cap already reached — skipping run', { motnCycle, usedThisCycle });
     // Cheap, no risky I/O involved — safe to stamp lastRunAt here directly.
     await notifyOnceForCycle(budgetRef, notifyAdminLeavingStale, { lastRunAt: nowMs });
-    return;
+    return 'incomplete';
   }
 
   const canFetchPage = (): Promise<boolean> => reserveMotnSlot(budgetRef, LEAVING_HARD_CYCLE_CAP);
@@ -119,7 +145,7 @@ export async function runLeavingRollup(): Promise<void> {
 
   if (!result) {
     logger.error('leavingRollup: MOTN changes returned no data (no API key); leaving previous rollup intact');
-    return;
+    return 'incomplete';
   }
   // Code review: `complete` (motnChanges.ts) is the single source of truth
   // for "was this a full, trustworthy pagination pass" — true only when
@@ -131,8 +157,10 @@ export async function runLeavingRollup(): Promise<void> {
   if (!result.complete) {
     logger.warn('leavingRollup: run did not complete a full pagination pass — leaving previous rollup intact', {
       motnCycle, rateLimited: result.rateLimited, pagesFetched: result.pagesFetched, changesFetched: result.changes.length,
+      // true = the vendor still had pages when MAX_PAGES ran out, so the cap is too small for the list.
+      hitPageCap: result.hitPageCap,
     });
-    return;
+    return 'incomplete';
   }
 
   const rollup = buildLeavingRollupFromChanges(result.changes, result.shows);

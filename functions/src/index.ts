@@ -360,7 +360,7 @@ export { logRecapMiss } from './recapCoverage';
 // SDK-write utan för att klientens efterföljande merge-writes ska passera hasOnly.
 
 // ── "Vad försvinner"-rollup (BIN-178 SEO) ────────────────────────────────────
-// leavingRollup: var 96:e timme (CADENCE_HOURS i leavingRollup/config.ts) frågar
+// leavingRollup: var 144:e timme (CADENCE_HOURS i leavingRollup/config.ts) frågar
 // MOTN:s /changes-endpoint vad som LÄMNAR SE inom 31 dygn (WINDOW_DAYS; MOTN:s
 // eget tak för fönstret) → en liten publik doc streamingLeaving/current.byProvider,
 // per kanonisk provider. Bara expirationer av abonnemangstyp med känd tidsstämpel
@@ -370,7 +370,7 @@ export { logRecapMiss } from './recapCoverage';
 //
 // Rättelse 2026-08-18 (fynd i helhetsgranskningen av BIN-565). Raderna sa "daglig
 // scan av streamingOffers ... inom ~45 dygn". Tre fel i en mening:
-//   - kadensen är 96h sedan BIN-543/ADR 0016, inte daglig;
+//   - kadensen är inte daglig (CADENCE_HOURS);
 //   - jobbet LÄSER inte streamingOffers — `grep -n "collection(" functions/src/
 //     leavingRollup/` ger exakt två träffar, motnLeavingBudget (räknaren) och
 //     streamingLeaving (skrivningen). Källan är MOTN:s /changes, inte vår egen
