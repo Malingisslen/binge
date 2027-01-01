@@ -8,8 +8,7 @@
  * Background: TMDB API terms §1.C forbid caching API-derived data > 6 months.
  * Binge denormalizes TMDB fields onto users/{uid}/watchlist/{tmdbId} with no
  * TTL. This sweep CLEARS (nulls) those fields once stale; freshness is restored
- * lazily by each field-group's own repair path — never proactively re-fetched
- * (unbounded fan-out vs the 25 SEK/mo Blaze cap). See ADR 0009 +
+ * lazily by each field-group's own repair path. See ADR 0009 +
  * ~/.claude/plans/binge-bin468-stage2.md.
  *
  * BIN-468 — PER-GROUP FRESHNESS. A single doc-level stamp is NOT enough: the

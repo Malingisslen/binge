@@ -25,7 +25,7 @@ const ALL_PATHS = ['add', 'seen', 'streaming'];
 // Körs bara när ändringen rör sortering av titlar; ingår inte i standardurvalet.
 // 'tjanster' körs bara när ändringen rör discover-frågorna mot TMDB.
 // 'forsvinner' körs bara när ändringen rör försvinner-listan.
-const EXTRA_PATHS = ['saknadtitel', 'tjanster', 'forsvinner'];
+const EXTRA_PATHS = ['saknadtitel', 'aterfyll', 'tjanster', 'forsvinner'];
 // Serie som finns förrenderad i dev (en serie utanför urvalet ger 500 med output: export).
 const STREAMING_TITLE = { path: '/tv/1399/', name: 'Game of Thrones' };
 // Allt Google-/Firebase-värdat utom typsnitt. Emulatorerna går mot 127.0.0.1 och berörs inte.
@@ -181,6 +181,70 @@ const PATHS = {
     await page.getByText('Ahsoka').first().waitFor({ timeout: 5000 });
     env.lastShot = await page.screenshot();
     return 'lade till ett dokument utan titel, sorterade Mitt Binge på titel och sidan visade listan utan fel';
+  },
+  // Svepet har tömt titlarna: flera hundra rader ska fyllas i igen
+  // när biblioteket öppnas, synas utan omladdning och utan att TMDB stryper.
+  async aterfyll(page, env) {
+    const key = process.env.NEXT_PUBLIC_TMDB_API_KEY ?? readFileSync(join(REPO, '.env.local'), 'utf8').match(/^NEXT_PUBLIC_TMDB_API_KEY=(\S+)/m)[1];
+    const popular = async (type) => (await Promise.all(Array.from({ length: 10 }, (_, i) =>
+      fetch(`https://api.themoviedb.org/3/${type}/popular?api_key=${key}&language=sv-SE&page=${i + 1}`).then((r) => r.json()))))
+      .flatMap((p) => p.results);
+    const unique = (rows) => [...new Map(rows.map((r) => [r.id, r])).values()];
+    const seed = [...unique(await popular('tv')).map((r) => ['tv', r.id]), ...unique(await popular('movie')).map((r) => ['movie', r.id])];
+    const fs = 'http://127.0.0.1:8080/v1/projects/' + PROJECT + '/databases/(default)/documents';
+    const auth = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key';
+    const uid = (await (await fetch(auth, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: USER.email, password: USER.password, returnSecureToken: true }) })).json()).localId;
+    if (!uid) abort('hittade inte testanvändaren i Auth-emulatorn');
+    const headers = { Authorization: 'Bearer owner', 'content-type': 'application/json' };
+    // Svepet har gått medan appen var stängd, så inget får lyssna medan testraderna skrivs.
+    await page.goto('about:blank');
+    const int = (n) => ({ integerValue: String(n) });
+    const str = (v) => ({ stringValue: v });
+    const updated = '2026-06-01T00:00:00Z';
+    for (const [i, [type, id]] of seed.entries()) {
+      const fields = {
+        tmdbId: int(id), mediaType: str(type), status: str(type === 'tv' ? 'mina' : 'vill_se'), rating: int(4),
+        releaseYear: int(2020), addedAt: { timestampValue: new Date(Date.UTC(2026, 0, 1) + i * 60000).toISOString() },
+        updatedAt: { timestampValue: updated }, effectiveVisibility: str('private'), isPublic: { booleanValue: false },
+      };
+      const res = await fetch(`${fs}/users/${uid}/watchlist/${type}_${id}`, { method: 'PATCH', headers, body: JSON.stringify({ fields }) });
+      if (!res.ok) abort(`kunde inte skriva testraden: ${res.status}`);
+    }
+    let limited = 0;
+    page.on('response', (r) => { if (r.status() === 429) limited++; });
+    const started = Date.now();
+    await page.goto(`${BASE}/my/all/`, { timeout: 60000 });
+    const docs = async () => {
+      const out = [];
+      for (let token = ''; ;) {
+        const res = await (await fetch(`${fs}/users/${uid}/watchlist?pageSize=300&pageToken=${token}`, { headers })).json();
+        out.push(...(res.documents ?? []));
+        if (!res.nextPageToken) return out;
+        token = res.nextPageToken;
+      }
+    };
+    let all = await docs();
+    while (all.filter((d) => !d.fields.title).length > 0) {
+      if (Date.now() - started > 120000) abort(`${all.filter((d) => !d.fields.title).length} av ${all.length} rader saknar fortfarande titel efter 120 s (429: ${limited})`);
+      await page.waitForTimeout(2000);
+      all = await docs();
+    }
+    const filled = Math.round((Date.now() - started) / 1000);
+    const seeded = new Set(seed.map(([type, id]) => `${type}_${id}`));
+    const rows = all.filter((d) => seeded.has(d.name.split('/').pop()));
+    if (rows.length !== seed.length) abort(`testrader försvann: ${rows.length} av ${seed.length}`);
+    const moved = rows.filter((d) => d.fields.updatedAt?.timestampValue !== updated && d.fields.releaseYear?.integerValue === '2020').length;
+    if (moved) abort(`${moved} rader fick nytt updatedAt av reparationen`);
+    if (rows.some((d) => d.fields.rating?.integerValue !== '4')) abort('ett betyg ändrades');
+    // Samma sida, ingen omladdning: raderna på skärmen ska ha namn och omslag.
+    const visible = page.locator('tbody tr');
+    const blankOnScreen = async () => visible.evaluateAll((trs) => trs.slice(0, 20).filter((tr) => !tr.querySelector('td:nth-child(3)')?.textContent.trim() || !tr.querySelector('img')).length);
+    for (let i = 0; i < 20 && (await blankOnScreen()) > 0; i++) await page.waitForTimeout(500);
+    if ((await visible.count()) < 10 || (await blankOnScreen()) > 0) abort('rader på skärmen saknar fortfarande namn eller omslag');
+    const strip = page.locator('.topbar-week').first();
+    const stripDone = await strip.getByText('…').first().waitFor({ state: 'detached', timeout: 90000 }).then(() => `${Math.round((Date.now() - started) / 1000)} s`, () => 'inte klar efter 90 s');
+    env.lastShot = await page.screenshot();
+    return `${seed.length} tomma rader fylldes på ${filled} s (429-svar: ${limited}), namn och omslag syntes utan omladdning; veckoremsan klar: ${stripDone}`;
   },
   // Tjänster vars TMDB-id skiljer sig från appens: Serier-fliken ska ha serier.
   async tjanster(page, env) {
