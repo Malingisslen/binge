@@ -76,6 +76,12 @@ describe('leavingCoversMonth', () => {
     expect(leavingCoversMonth('2026-12-01', november)).toBe(false);
     expect(leavingCoversMonth(null, november)).toBe(false);
   });
+
+  it('is not whole when a cut-short rollup ends inside the month or on its last day', () => {
+    expect(leavingCoversMonth('2026-11-03', november, '2026-11-15')).toBe(false);
+    expect(leavingCoversMonth('2026-11-03', november, '2026-11-30')).toBe(false);
+    expect(leavingCoversMonth('2026-11-03', november, '2026-12-01')).toBe(true);
+  });
 });
 
 describe('leavingInMonth', () => {

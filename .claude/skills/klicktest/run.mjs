@@ -24,7 +24,8 @@ const USER = { name: 'Testa Verify', email: 'verify@example.test', password: 'Ve
 const ALL_PATHS = ['add', 'seen', 'streaming'];
 // Körs bara när ändringen rör sortering av titlar; ingår inte i standardurvalet.
 // 'tjanster' körs bara när ändringen rör discover-frågorna mot TMDB.
-const EXTRA_PATHS = ['saknadtitel', 'tjanster'];
+// 'forsvinner' körs bara när ändringen rör försvinner-listan.
+const EXTRA_PATHS = ['saknadtitel', 'tjanster', 'forsvinner'];
 // Serie som finns förrenderad i dev (en serie utanför urvalet ger 500 med output: export).
 const STREAMING_TITLE = { path: '/tv/1399/', name: 'Game of Thrones' };
 // Allt Google-/Firebase-värdat utom typsnitt. Emulatorerna går mot 127.0.0.1 och berörs inte.
@@ -193,6 +194,21 @@ const PATHS = {
     env.lastShot = await page.screenshot();
     return `serier på tjänstesidorna HBO Max, SkyShowtime, SVT Play och TV4 Play (${seen.join(', ')})`;
   },
+  // En avkortad lista säger hur långt den går, och påstår inte att inget försvinner.
+  async forsvinner(page, env) {
+    const doc = 'http://127.0.0.1:8080/v1/projects/' + PROJECT + '/databases/(default)/documents/streamingLeaving/current';
+    const res = await fetch(doc, {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer owner', 'content-type': 'application/json' },
+      body: JSON.stringify({ fields: { byProvider: { mapValue: { fields: {} } }, coveredUntil: { stringValue: '2099-01-15' }, today: { stringValue: '2099-01-01' } } }),
+    });
+    if (!res.ok) abort(`kunde inte skriva listan i emulatorn: ${res.status}`);
+    await page.goto(`${BASE}/forsvinner/8/`, { timeout: 180000 });
+    await page.getByText('Vi vet inte allt som försvinner').waitFor({ timeout: 60000 });
+    await page.getByText(/går just nu bara till 15 jan/).waitFor({ timeout: 5000 });
+    env.lastShot = await page.screenshot();
+    return 'en avkortad lista utan titlar för Netflix säger att den bara går till 15 jan';
+  },
   async streaming(page) {
     await page.goto(`${BASE}${STREAMING_TITLE.path}`, { timeout: 180000 });
     const body = page.locator('body');
@@ -265,7 +281,7 @@ async function main() {
     const done = [];
     const shots = [];
     try {
-      const needsLogin = paths.some((p) => p !== 'streaming' && p !== 'tjanster');
+      const needsLogin = paths.some((p) => !['streaming', 'tjanster', 'forsvinner'].includes(p));
       if (needsLogin) {
         await signUp(page);
         if (blocked.length) abort(`appen försökte nå ${blocked[0]} (produktion). Avbryter.`);

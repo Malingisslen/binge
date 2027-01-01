@@ -13,7 +13,7 @@
 
 import { logger } from 'firebase-functions/v2';
 import type { ChangeItem, ShowRef } from './logic';
-import { MAX_PAGES } from './config';
+import { MAX_PAGES, SUBSCRIPTION_CATALOGS } from './config';
 // BIN-857: the host and the mask-then-truncate rule were duplicated verbatim
 // between this client and streamingOffers/motn.ts — same vendor, same key, same
 // account. Both now come from one admin-free module.
@@ -83,6 +83,9 @@ export async function fetchExpiringChanges(
   let rateLimited = false;
   let pagesFetched = 0;
   let complete = false;
+  let catalogs: string | undefined = SUBSCRIPTION_CATALOGS;
+  // How many answered pages fill the cap; a rejected filter spends one slot unanswered.
+  let maxPagesAnswered = MAX_PAGES;
 
   for (let page = 0; page < MAX_PAGES; page++) {
     if (!(await canFetchPage())) {
@@ -95,7 +98,10 @@ export async function fetchExpiringChanges(
       item_type: 'show',
       from: String(fromSec),
       to: String(toSec),
+      // Nearest date first, so a run that hits MAX_PAGES holds the soonest departures.
+      order_direction: 'asc',
     });
+    if (catalogs) params.set('catalogs', catalogs);
     if (cursor) params.set('cursor', cursor);
     const url = `https://${MOTN_HOST}/changes?${params.toString()}`;
 
@@ -113,6 +119,15 @@ export async function fetchExpiringChanges(
       logger.warn('leavingRollup: MOTN 429 rate-limited');
       rateLimited = true;
       break;
+    }
+    // A catalog id the vendor does not accept must not leave the list stale until the
+    // next run: drop the filter and go on unfiltered. The page slot is spent either way.
+    if (res.status === 400 && catalogs && page === 0) {
+      const body = await res.text().catch(() => '');
+      logger.error('leavingRollup: MOTN rejected the catalogs filter — retrying without it', { body: redactVendorBody(body, key) });
+      catalogs = undefined;
+      maxPagesAnswered -= 1;
+      continue;
     }
     if (!res.ok) {
       // BIN-856: keep the vendor's own error text, not just the status. Its
@@ -166,5 +181,5 @@ export async function fetchExpiringChanges(
     cursor = json.nextCursor;
   }
 
-  return { changes, shows, rateLimited, pagesFetched, complete, hitPageCap: !complete && !rateLimited && pagesFetched >= MAX_PAGES };
+  return { changes, shows, rateLimited, pagesFetched, complete, hitPageCap: !complete && !rateLimited && pagesFetched >= maxPagesAnswered };
 }

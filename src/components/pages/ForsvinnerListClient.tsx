@@ -34,7 +34,7 @@ export default function ForsvinnerListClient({
   providerId: number;
   providerName: string;
 }) {
-  const { entries, loading } = useStreamingLeaving(providerId);
+  const { entries, loading, coveredUntil } = useStreamingLeaving(providerId);
   const shown = entries.slice(0, MAX_SHOWN);
 
   const titleQueries = useQueries({
@@ -65,6 +65,16 @@ export default function ForsvinnerListClient({
 
   if (loading) return <LoadingView label={`Hämtar vad som försvinner från ${providerName}…`} />;
 
+  // A cut-short rollup says nothing about later dates, so neither may the page.
+  if (shown.length === 0 && coveredUntil) {
+    return (
+      <EmptyState
+        title={`Vi vet inte allt som försvinner från ${providerName}`}
+        body={`Listan går just nu bara till ${leavingLabel(coveredUntil)}, och inget känt försvinner före det. Titta in igen.`}
+      />
+    );
+  }
+
   if (shown.length === 0) {
     return (
       <EmptyState
@@ -75,6 +85,10 @@ export default function ForsvinnerListClient({
   }
 
   return (
+    <>
+    {coveredUntil && (
+      <p className="text-sm text-ink-2 mb-2">Listan går just nu bara till {leavingLabel(coveredUntil)}. Senare datum saknas.</p>
+    )}
     <ol className="flex flex-col gap-2">
       {shown.map((e, i) => {
         const data = titleQueries[i]?.data as TMDBMovie | TMDBTVShow | undefined;
@@ -100,5 +114,6 @@ export default function ForsvinnerListClient({
         );
       })}
     </ol>
+    </>
   );
 }

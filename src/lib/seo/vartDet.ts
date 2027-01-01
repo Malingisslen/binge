@@ -107,8 +107,10 @@ const LEAVING_WINDOW_DAYS = 31;
  * Whether the leaving rollup built on `rollupDay` reaches the end of the month and
  * the month is not over, so its count for the rest of the month is whole.
  */
-export function leavingCoversMonth(rollupDay: string | null, month: VartDetMonth): boolean {
+export function leavingCoversMonth(rollupDay: string | null, month: VartDetMonth, coveredUntil: string | null = null): boolean {
   if (!rollupDay) return false;
+  // A cut-short rollup may hold only part of its own last day.
+  if (coveredUntil && coveredUntil <= month.lastDay) return false;
   return rollupDay <= month.lastDay && addDays(rollupDay, LEAVING_WINDOW_DAYS) >= month.lastDay;
 }
 
