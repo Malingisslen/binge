@@ -34,6 +34,7 @@ import CompanionSection from '@/components/franchise/CompanionSection';
 import WatchFirstSection from '@/components/franchise/WatchFirstSection';
 import FriendsWhoSaw from '@/components/title/FriendsWhoSaw';
 import ReviewList from '@/components/title/ReviewList';
+import { useReportedSave } from '@/hooks/useReportedSave';
 import { useWatchlist } from '@/hooks/useWatchlist';
 import { useAuth } from '@/hooks/useAuth';
 import { useSignedOutRedirect } from '@/hooks/useSignedOutRedirect';
@@ -93,6 +94,7 @@ export default function MoviePageClient({ id, initialData }: { id: string; initi
   const goToLogin = useSignedOutRedirect();
   const signedOut = !authLoading && uid == null;
   const { show: toast } = useToast();
+  const save = useReportedSave();
   const ratings = useTitleRatings(movie?.imdb_id);
   const [showRentBuy, setShowRentBuy] = useState(false);
   // mounted-flag förhindrar hydration mismatch: SSR/initial-render visar inget
@@ -470,7 +472,7 @@ export default function MoviePageClient({ id, initialData }: { id: string; initi
                 )}
                 <RatingInput
                   value={watchlistItem?.rating ?? 0}
-                  onSelect={r => watchlistItem && updateRating('movie', movie.id, r)}
+                  onSelect={r => watchlistItem && save(updateRating('movie', movie.id, r))}
                   disabled={!watchlistItem}
                   size={28}
                   showValue
@@ -493,7 +495,7 @@ export default function MoviePageClient({ id, initialData }: { id: string; initi
             {watchlistItem?.status === 'sedd' && (
               <WatchedDateEditor
                 watchedAt={watchlistItem.watchedAt ?? null}
-                onChange={d => updateWatchedAt('movie', movie.id, d)}
+                onChange={d => save(updateWatchedAt('movie', movie.id, d))}
               />
             )}
           </ClientOnly>
@@ -618,10 +620,10 @@ export default function MoviePageClient({ id, initialData }: { id: string; initi
             <div className="head">
               <h2>Din anteckning</h2>
             </div>
-            <NotesBlock notes={watchlistItem.notes} onChange={notes => updateNotes('movie', movie.id, notes)} />
+            <NotesBlock notes={watchlistItem.notes} onChange={notes => save(updateNotes('movie', movie.id, notes))} />
             <TagEditor
               tags={watchlistItem.tags ?? []}
-              onChange={t => updateTags('movie', movie.id, t)}
+              onChange={t => save(updateTags('movie', movie.id, t))}
               suggestions={tagsInLibrary(items)}
             />
           </section>

@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWatchlist } from '@/hooks/useWatchlist';
 import { useToast } from '@/contexts/ToastContext';
+import { useReportedSave } from './useReportedSave';
 import { statusLabel } from '@/lib/watchStatus';
 import { getTVShow } from '@/lib/tmdb/client';
 import { TMDB_STALE } from '@/lib/tmdb/cacheTiers';
@@ -45,6 +46,7 @@ export interface MarkSeenInput {
  */
 export function useMarkSeen() {
   const { getItem, upsertTitle, logViewing, updateRating } = useWatchlist();
+  const save = useReportedSave();
   const { show, showRating } = useToast();
   const queryClient = useQueryClient();
 
@@ -82,7 +84,7 @@ export function useMarkSeen() {
       // which `rewatchFields` can never count, so the payload never carries the key.
       if (shouldPromptRating('sedd', current?.rating ?? null)) {
         showRating(`Betygsätt ${title}?`, (rating) => {
-          void updateRating(mediaType, tmdbId, rating);
+          void save(updateRating(mediaType, tmdbId, rating));
           trackEvent('rate_on_sedd', { mediaType });
         }, { posterPath });
       } else if (counted) {
@@ -165,5 +167,5 @@ export function useMarkSeen() {
       throw err;
     }
     promptRating(countedRewatch);
-  }, [getItem, upsertTitle, logViewing, updateRating, show, showRating, queryClient]);
+  }, [getItem, upsertTitle, logViewing, updateRating, save, show, showRating, queryClient]);
 }

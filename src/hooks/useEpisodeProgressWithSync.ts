@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useEpisodeProgress } from './useEpisodeProgress';
 import { useWatchlist } from './useWatchlist';
+import { captureError } from '@/lib/sentry';
 import { highestWatchedPosition, isSeasonFullyWatched } from './useEpisodeProgressWithSync.helpers';
 
 /**
@@ -13,7 +14,40 @@ import { highestWatchedPosition, isSeasonFullyWatched } from './useEpisodeProgre
 export function useEpisodeProgressWithSync(tmdbId: number) {
   const episodeProgress = useEpisodeProgress(tmdbId);
   const { progress, markEpisodeWatched: markEpisode, markSeasonWatched: markSeason, markSeasonUnwatched: markSeasonUnwatchedBase } = episodeProgress;
-  const { updateProgress } = useWatchlist();
+  const { updateProgress, getItem } = useWatchlist();
+  // Read through a ref: getItem changes with every library snapshot, and the
+  // memoised episode rows depend on the callbacks below keeping their identity.
+  const getItemRef = useRef(getItem);
+  useEffect(() => { getItemRef.current = getItem; }, [getItem]);
+
+  // The tick and the marker are written side by side, so both survive being
+  // offline. If the tick is refused, the marker goes back to where it was: the
+  // library must not count an episode that was never saved.
+  const writeTickWithMarker = useCallback(async (
+    writeTick: () => Promise<void>,
+    season: number,
+    episode: number,
+  ) => {
+    const before = getItemRef.current('tv', tmdbId);
+    const [tick, marker] = await Promise.allSettled([
+      writeTick(),
+      // BIN-954: the watch-intent calls. Ticking an episode of a series you don't
+      // follow is you saying you watch it, so updateProgress may ADD it with a full
+      // payload instead of writing an identity-less fragment.
+      updateProgress('tv', tmdbId, season, episode, { addIfMissing: true }),
+    ]);
+    if (tick.status === 'rejected') {
+      // Without the row in hand the old position is unknown, and writing 0,0 over
+      // a library that simply has not loaded yet would lose the real one.
+      if (before) {
+        await updateProgress('tv', tmdbId, before.lastWatchedSeason ?? 0, before.lastWatchedEpisode ?? 0).catch(err => {
+          captureError(err, { scope: 'watchlist', kind: 'restoreMarker' });
+        });
+      }
+      throw tick.reason;
+    }
+    if (marker.status === 'rejected') throw marker.reason;
+  }, [updateProgress, tmdbId]);
 
   // T7: progress läses via ref istället för closure-dep. Två vinster:
   // (1) markEpisodeWatched byter inte identitet vid varje onSnapshot —
@@ -45,15 +79,7 @@ export function useEpisodeProgressWithSync(tmdbId: number) {
       return;
     }
     if (watched) {
-      await Promise.all([
-        markEpisode(season, episode, watched),
-        // BIN-954: one of exactly two watch-intent calls in this file (the other is
-        // markSeasonWatched). Ticking an episode of a series you don't follow is you
-        // saying you watch it, so updateProgress may ADD it with a full payload instead
-        // of writing the identity-less fragment it used to. The four other calls below
-        // deliberately pass nothing.
-        updateProgress('tv', tmdbId, season, episode, { addIfMissing: true }),
-      ]);
+      await writeTickWithMarker(() => markEpisode(season, episode, watched), season, episode);
       // Auto-advance: if this was the last episode of the season, point to next season.
       //
       // BIN-588: ticking the finale is NOT proof the season is done. Someone who
@@ -100,7 +126,7 @@ export function useEpisodeProgressWithSync(tmdbId: number) {
         await updateProgress('tv', tmdbId, 0, 0);
       }
     }
-  }, [markEpisode, updateProgress, tmdbId]);
+  }, [markEpisode, writeTickWithMarker, updateProgress, tmdbId]);
 
   const markSeasonWatched = useCallback(async (season: number, episodeCount: number) => {
     // BIN-679, samma vakt: se markEpisodeWatched ovan.
@@ -108,12 +134,8 @@ export function useEpisodeProgressWithSync(tmdbId: number) {
       await markSeason(season, episodeCount);
       return;
     }
-    await Promise.all([
-      markSeason(season, episodeCount),
-      // BIN-954: the second and last watch-intent call — see markEpisodeWatched above.
-      updateProgress('tv', tmdbId, season, episodeCount, { addIfMissing: true }),
-    ]);
-  }, [markSeason, updateProgress, tmdbId]);
+    await writeTickWithMarker(() => markSeason(season, episodeCount), season, episodeCount);
+  }, [markSeason, writeTickWithMarker]);
 
   // BIN-171: avmarkera en hel säsong. Den gamla "loopa markEpisodeWatched(false)"
   // satte lastWatched per avsnitt mot en STALE progressRef (onSnapshot hann inte
