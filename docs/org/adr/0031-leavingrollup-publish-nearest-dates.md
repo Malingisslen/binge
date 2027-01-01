@@ -1,6 +1,6 @@
 # ADR 0031 — leavingRollup publishes the nearest dates when the page cap is hit
 
-**Date:** 2027-01-01 · **Status:** Proposed (awaits Malin's yes to deploy) · **Succeeds in part:** ADR 0016
+**Date:** 2027-01-01 · **Status:** Accepted (Malin said yes to deploy 2027-01-01) · **Succeeds in part:** ADR 0016
 
 ## Context
 ADR 0016 kept the rollup full-or-nothing. Since 2026-12-01 no run has finished within the
