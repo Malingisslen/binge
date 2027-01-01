@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useTVSeason } from '@/hooks/useTMDB';
 import { useEpisodeProgressWithSync } from '@/hooks/useEpisodeProgressWithSync';
+import { useReportedEpisodeWrite } from '@/hooks/useReportedEpisodeWrite';
 import { useGroup } from '@/hooks/useGroups';
 import { useGroupMemberProgress } from '@/hooks/useGroupMemberProgress';
 import { computeMaskBoundary, isEpisodeMasked } from '@/lib/groupProgress';
@@ -22,7 +23,10 @@ export default function SeasonPageClient({ id, num }: { id: string; num: string 
   const searchParams = useSearchParams();
   const fromGroup = searchParams?.get('fromGroup') ?? null;
   const { data: season, isLoading } = useTVSeason(seriesId, seasonNum);
-  const { isWatched, markEpisodeWatched, markSeasonWatched, progressLoading } = useEpisodeProgressWithSync(seriesId);
+  const progress = useEpisodeProgressWithSync(seriesId);
+  const { isWatched, progressLoading } = progress;
+  const markEpisodeWatched = useReportedEpisodeWrite(progress.markEpisodeWatched);
+  const markSeasonWatched = useReportedEpisodeWrite(progress.markSeasonWatched);
   // Spoiler-skydd (Fas 2b): hämta gruppens member-progress om vi kommer från
   // grupp-watchlist (`?fromGroup=`). Hooken kostar ingenting när fromGroup
   // är null — useGroup/useGroupMemberProgress no-op:ar då.

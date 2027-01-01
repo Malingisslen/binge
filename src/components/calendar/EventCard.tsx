@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { stillUrl, backdropUrl } from '@/lib/tmdb/client';
 import { toneForGenreIds } from '@/lib/duotone';
 import { useEpisodeProgressWithSync } from '@/hooks/useEpisodeProgressWithSync';
+import { useReportedEpisodeWrite } from '@/hooks/useReportedEpisodeWrite';
 import { entryHref, entryBadge, entryMetaLine, canMarkWatched } from '@/lib/calendar/entry';
 import type { CalendarEntry } from '@/hooks/useCalendar';
 
@@ -24,7 +25,9 @@ interface Props {
 export default function EventCard({ entry, isTonight = false }: Props) {
   // Hooken anropas alltid (ovillkorligt) — den är episode-progress men ofarlig
   // för film. `watched` beräknas bara för avsnitt i serier du tittar på.
-  const { isWatched, markEpisodeWatched } = useEpisodeProgressWithSync(entry.tmdbId);
+  const progress = useEpisodeProgressWithSync(entry.tmdbId);
+  const { isWatched } = progress;
+  const markEpisodeWatched = useReportedEpisodeWrite(progress.markEpisodeWatched);
   const showToggle = canMarkWatched(entry);
   const watched = entry.kind === 'episode' && showToggle
     ? isWatched(entry.season, entry.episode)

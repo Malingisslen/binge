@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { fsdb, lazySubscribe } from '@/lib/firebase/db';
 import { useAuth } from '@/contexts/AuthContext';
 import { mediaTypeDocId } from '@/lib/mediaTypeDocId';
@@ -14,7 +14,14 @@ export function useEpisodeProgress(tmdbId: number) {
   const [progress, setProgress] = useState<EpisodeProgress | null>(null);
   const [progressLoading, setProgressLoading] = useState(true);
 
+  // Read through a ref so markSeasonWatched keeps its identity across snapshots
+  // (the memoised episode rows depend on it).
+  const progressRef = useRef(progress);
+  useEffect(() => { progressRef.current = progress; }, [progress]);
+
   useEffect(() => {
+    // Another show's ticks must never decide what this one still needs written.
+    progressRef.current = null;
     if (!uid) { setProgress(null); setProgressLoading(false); return; }
     setProgressLoading(true);
     return lazySubscribe(({ db, doc, onSnapshot }) =>
@@ -61,9 +68,14 @@ export function useEpisodeProgress(tmdbId: number) {
     const { db, doc, setDoc, serverTimestamp } = await fsdb();
     const ref = doc(db, 'users', uid, 'episodeProgress', mediaTypeDocId('tv', tmdbId));
     const seasonData: Record<string, { watched: boolean; watchedAt: unknown }> = {};
+    // An episode already ticked keeps the date it was watched.
+    const saved = progressRef.current?.seasons?.[String(season)];
     for (let i = 1; i <= episodeCount; i++) {
+      if (saved?.[String(i)]?.watched) continue;
       seasonData[String(i)] = { watched: true, watchedAt: serverTimestamp() };
     }
+    // Never write an empty map: merge treats it as a value and would erase the season.
+    if (Object.keys(seasonData).length === 0) return;
     await setDoc(ref, {
       tmdbId,
       mediaType: 'tv',

@@ -9,7 +9,7 @@ import {
   assertFails, assertSucceeds, initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { addDoc, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, writeBatch, query, where, limit, Timestamp, arrayUnion, arrayRemove } from 'firebase/firestore';
+import { addDoc, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, writeBatch, query, where, limit, Timestamp, arrayUnion, arrayRemove, FieldPath } from 'firebase/firestore';
 
 const PROJECT_ID = 'binge-rules-test';
 const OWNER = 'owner_uid';
@@ -1260,6 +1260,46 @@ describe('users/{uid}/episodeProgress/{id} field whitelist', () => {
       tmdbId: 1399, mediaType: 'lol',
       seasons: { '1': { '1': { watched: true, watchedAt: serverTimestamp() } } },
     }));
+  });
+});
+
+// Some older docs hold a literal field such as `seasons.1.1`. The update rule judges
+// what a write adds or changes, so those docs still take new ticks.
+describe('users/{uid}/episodeProgress/{id} with a stray field already stored', () => {
+  const path = ['users', OWNER, 'episodeProgress', 'tv_1399'] as const;
+  const tick = { tmdbId: 1399, mediaType: 'tv', seasons: { '2': { '1': { watched: true, watchedAt: serverTimestamp() } } } };
+  const tvDb = () => testEnv.authenticatedContext('tv_dev1', { tv: true, ownerUid: OWNER, tvDeviceId: 'dev1' }).firestore();
+
+  beforeEach(async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      // setDoc takes the dotted key literally, which is the broken shape.
+      await setDoc(doc(ctx.firestore(), ...path), { tmdbId: 1399, seasons: {}, 'seasons.1.1': { watched: true } });
+      await setDoc(doc(ctx.firestore(), 'users', OWNER, 'tvDevices', 'dev1'), { name: 'TV' });
+    });
+  });
+
+  it('takes a new tick by merge, also one that adds mediaType', async () => {
+    await assertSucceeds(setDoc(doc(ownerDb(), ...path), tick, { merge: true }));
+  });
+
+  it('lets the owner remove the stray field', async () => {
+    await assertSucceeds(updateDoc(doc(ownerDb(), ...path), new FieldPath('seasons.1.1'), deleteField()));
+  });
+
+  it('refuses to change the stray field or add another, by merge or by full set', async () => {
+    await assertFails(updateDoc(doc(ownerDb(), ...path), new FieldPath('seasons.1.1'), { watched: false }));
+    await assertFails(setDoc(doc(ownerDb(), ...path), { junk: 'x' }, { merge: true }));
+    await assertFails(setDoc(doc(ownerDb(), ...path), { ...tick, junk: 'x' }));
+  });
+
+  it('refuses an invalid mediaType on update', async () => {
+    await assertFails(setDoc(doc(ownerDb(), ...path), { mediaType: 'lol' }, { merge: true }));
+  });
+
+  it('refuses another user and the owner\'s paired TV', async () => {
+    await assertFails(setDoc(doc(otherDb(), ...path), tick, { merge: true }));
+    await assertFails(setDoc(doc(tvDb(), ...path), tick, { merge: true }));
+    await assertFails(setDoc(doc(tvDb(), 'users', OWNER, 'episodeProgress', 'tv_7'), { tmdbId: 7, seasons: {} }));
   });
 });
 
