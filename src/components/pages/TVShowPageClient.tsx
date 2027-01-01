@@ -47,6 +47,7 @@ import { useTitleRatings } from '@/hooks/useTitleRatings';
 import { RatingsRow } from '@/components/title/RatingsRow';
 import FriendsWhoSaw from '@/components/title/FriendsWhoSaw';
 import { useEpisodeProgressWithSync } from '@/hooks/useEpisodeProgressWithSync';
+import { useReportedEpisodeWrite } from '@/hooks/useReportedEpisodeWrite';
 import { tvShowStatusLabel } from '@/lib/watchStatus';
 import { preferOriginalTitle } from '@/lib/utils/preferOriginalTitle';
 import { personName } from '@/lib/utils/displayName';
@@ -89,7 +90,11 @@ export default function TVShowPageClient({ id, initialData }: { id: string; init
   const { getItem, updateRating, updateNotes, updateTmdbStatus, setRuntime, refreshTmdbFields, updateTags, items, loading: watchlistLoading } = useWatchlist();
   const { user } = useAuth();
   const ratings = useTitleRatings(show?.external_ids?.imdb_id);
-  const { isWatched, markEpisodeWatched, markSeasonWatched, markSeasonUnwatched, getSeasonProgress } = useEpisodeProgressWithSync(showId);
+  const episodeProgress = useEpisodeProgressWithSync(showId);
+  const { isWatched, getSeasonProgress } = episodeProgress;
+  const markEpisodeWatched = useReportedEpisodeWrite(episodeProgress.markEpisodeWatched);
+  const markSeasonWatched = useReportedEpisodeWrite(episodeProgress.markSeasonWatched);
+  const markSeasonUnwatched = useReportedEpisodeWrite(episodeProgress.markSeasonUnwatched);
   const [showRentBuy, setShowRentBuy] = useState(false);
   // mounted-flag förhindrar hydration mismatch — server och initial-render
   // visar inget auth-state, sedan byter via vanlig state-update efter mount.
