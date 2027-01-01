@@ -22,3 +22,12 @@ export const CADENCE_HOURS = 144;
 // imports this for its own internal use.
 /** MOTN /changes pagination cap per run — sized against LEAVING_HARD_CYCLE_CAP/CADENCE_HOURS, see motnChanges.ts's doc comment for the arithmetic. */
 export const MAX_PAGES = 24;
+
+/**
+ * Only subscription offers are published (logic.ts), so rent, buy and add-on changes
+ * are not asked for: they would take room among the MAX_PAGES. Ids are MOTN's for
+ * Sweden: https://docs.movieofthenight.com/guide/countries-and-services
+ */
+export const SUBSCRIPTION_CATALOGS = [
+  'netflix', 'prime', 'hbo', 'disney', 'apple', 'viaplay', 'skyshowtime', 'crunchyroll', 'tv4play',
+].map((id) => `${id}.subscription`).join(',');
