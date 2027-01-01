@@ -123,24 +123,21 @@ function EpisodeRow({
           <>
             {airDate && <div>{formatAiredDate(airDate)}</div>}
             {runtimeText && <div>{runtimeText}</div>}
+            {isToday && <div className="chip acc">nu</div>}
           </>
         )}
       </div>
-      {isToday ? (
-        <div className="end">
-          <span className="chip acc">nu</span>
-        </div>
-      ) : (
-        <label className="check end">
-          <input
-            type="checkbox"
-            checked={watched}
-            onChange={e => onToggle(e.target.checked)}
-            aria-label={watched ? 'Markera som osedd' : 'Markera som sedd'}
-          />
-          <span className="box" aria-hidden="true">{watched ? <Check size={12} strokeWidth={2.5} /> : null}</span>
-        </label>
-      )}
+      {/* Today's episode gets the box too: a streaming release is watchable the
+          same day, and the date alone cannot say whether it is out yet. */}
+      <label className="check end">
+        <input
+          type="checkbox"
+          checked={watched}
+          onChange={e => onToggle(e.target.checked)}
+          aria-label={watched ? 'Markera som osedd' : 'Markera som sedd'}
+        />
+        <span className="box" aria-hidden="true">{watched ? <Check size={12} strokeWidth={2.5} /> : null}</span>
+      </label>
     </div>
   );
 }

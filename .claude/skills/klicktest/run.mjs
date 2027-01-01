@@ -25,7 +25,8 @@ const ALL_PATHS = ['add', 'seen', 'streaming'];
 // Körs bara när ändringen rör sortering av titlar; ingår inte i standardurvalet.
 // 'tjanster' körs bara när ändringen rör discover-frågorna mot TMDB.
 // 'forsvinner' körs bara när ändringen rör försvinner-listan.
-const EXTRA_PATHS = ['saknadtitel', 'aterfyll', 'tjanster', 'forsvinner'];
+// 'avsnittidag' körs bara när ändringen rör avsnittsraderna.
+const EXTRA_PATHS = ['saknadtitel', 'aterfyll', 'tjanster', 'forsvinner', 'avsnittidag'];
 // Serie som finns förrenderad i dev (en serie utanför urvalet ger 500 med output: export).
 const STREAMING_TITLE = { path: '/tv/1399/', name: 'Game of Thrones' };
 // Allt Google-/Firebase-värdat utom typsnitt. Emulatorerna går mot 127.0.0.1 och berörs inte.
@@ -272,6 +273,34 @@ const PATHS = {
     await page.getByText(/går just nu bara till 15 jan/).waitFor({ timeout: 5000 });
     env.lastShot = await page.screenshot();
     return 'en avkortad lista utan titlar för Netflix säger att den bara går till 15 jan';
+  },
+  // Ett avsnitt som släpps i dag ska gå att bocka av på en telefon. TMDB-svaret skrivs om
+  // så att avsnitt 1 har dagens datum.
+  async avsnittidag(page, env) {
+    const now = new Date();
+    const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route(/api\.themoviedb\.org\/3\/tv\/1399\/season\/1\?/, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.episodes[0].air_date = today;
+      await route.fulfill({ response: res, json: body });
+    });
+    await page.goto(`${BASE}${STREAMING_TITLE.path}`, { timeout: 180000 });
+    await page.getByRole('button', { name: /Säsong 1 \(/ }).click({ timeout: 60000 });
+    const row = page.locator('.ep.tonight').first();
+    await row.waitFor({ timeout: 30000 });
+    await row.getByText('nu', { exact: true }).waitFor({ timeout: 5000 });
+    await row.locator('label.check').click({ timeout: 5000 });
+    await row.getByRole('checkbox', { name: 'Markera som osedd' }).waitFor({ timeout: 10000 });
+    await page.waitForTimeout(1500);
+    await row.scrollIntoViewIfNeeded();
+    env.lastShot = await page.screenshot();
+    const auth = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key';
+    const uid = (await (await fetch(auth, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: USER.email, password: USER.password, returnSecureToken: true }) })).json()).localId;
+    const doc = await (await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/users/${uid}/episodeProgress/tv_1399`, { headers: { Authorization: 'Bearer owner' } })).json();
+    if (doc.fields?.seasons?.mapValue.fields['1']?.mapValue.fields['1']?.mapValue.fields.watched?.booleanValue !== true) abort('bocken syntes men sparades inte i databasen');
+    return 'bockade av ett avsnitt med dagens datum i mobilbredd, det sparades i databasen';
   },
   async streaming(page) {
     await page.goto(`${BASE}${STREAMING_TITLE.path}`, { timeout: 180000 });

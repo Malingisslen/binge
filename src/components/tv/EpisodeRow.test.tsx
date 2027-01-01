@@ -205,25 +205,21 @@ describe('EpisodeRow — episode code, runtime and air state (BIN-821)', () => {
     expect(screen.queryByText(/min$/)).toBeNull();
   });
 
-  it('marks an episode airing today with the "nu" chip and takes the checkbox away', () => {
-    // The boundary case in both directions: today is neither "aired, tick it" nor
-    // "unaired, wait". A `>=` where the code has `>` would swallow this state entirely.
+  it('marks an episode airing today with the "nu" chip and lets the viewer tick it', () => {
+    // A streaming release is watchable the day it drops, so the box must be there.
     renderRow({ air_date: TODAY });
 
     expect(screen.getByText('nu')).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(onToggle).toHaveBeenCalledWith(true);
   });
 
-  it('keeps the checkbox for the day before, and for the day after', () => {
-    // Guards the chip test above from going vacuous: without these, "never render a
-    // checkbox" would pass, and so would "always render the nu chip".
+  it('shows the "nu" chip for today only', () => {
     const { unmount } = renderRow({ air_date: '2026-03-14' });
-    expect(screen.getByRole('checkbox')).toBeInTheDocument();
     expect(screen.queryByText('nu')).toBeNull();
     unmount();
 
     renderRow({ air_date: '2026-03-16' });
-    expect(screen.getByRole('checkbox')).toBeInTheDocument();
     expect(screen.queryByText('nu')).toBeNull();
   });
 
