@@ -74,6 +74,20 @@ vi.mock('@/lib/sentry', () => ({
   captureError: (...args: unknown[]) => captureError(...args),
 }));
 
+// The title repair runs on every loaded library, and these fixtures have no TMDB stamp, so
+// it would fetch and write alongside every test here. Off by default; its own describe at
+// the end of the file turns it on.
+const titleRepair = { enabled: false };
+vi.mock('@/lib/watchlist/titleRepair', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/watchlist/titleRepair')>();
+  return {
+    ...actual,
+    selectTitleRepairs: (...args: Parameters<typeof actual.selectTitleRepairs>) =>
+      titleRepair.enabled ? actual.selectTitleRepairs(...args) : [],
+  };
+});
+const batchUpdate = vi.fn();
+
 // --- Firestore-mock --------------------------------------------------------
 // lazySubscribe: kör attach() synkront och exponerar onSnapshot-callbacken
 // så testet kan driva snapshot-sekvensen manuellt. BIN-164: contexten har nu
@@ -158,7 +172,7 @@ vi.mock('@/lib/firebase/db', () => ({
     // deleteField. Record ops on the shared spies so a note-write can be asserted.
     writeBatch: () => ({
       set: (ref: unknown, data: unknown) => setDoc(ref, data),
-      update: (ref: unknown, data: unknown) => setDoc(ref, data),
+      update: (ref: unknown, data: unknown) => { batchUpdate(ref, data); return setDoc(ref, data); },
       delete: (ref: unknown) => deleteDoc(ref),
       // BIN-640: commit is its OWN spy so a test can make the batch FAIL. It used
       // to be a bare `async () => {}`, which meant no test could tell "the dedup
@@ -3768,5 +3782,85 @@ describe('WatchlistContext — "Ångra" after "Ta bort" (BIN-1430)', () => {
 
     expect(writesTo('users/u1/watchlist/tv_1399')).toHaveLength(1);
     expect(getTVShowLite).not.toHaveBeenCalled();
+  });
+});
+
+describe('WatchlistContext — title repair after the ToS sweep', () => {
+  const swept = { data: () => ({ tmdbId: 1399, mediaType: 'tv', status: 'mina' }) };
+  beforeEach(() => {
+    batchUpdate.mockClear();
+    getTVShowLite.mockClear();
+    titleRepair.enabled = true;
+    getTVShowLite.mockResolvedValue({ id: 1399, name: 'Game of Thrones', original_name: 'Game of Thrones', poster_path: '/got.jpg' });
+  });
+  afterEach(() => {
+    titleRepair.enabled = false;
+    window.localStorage.removeItem('binge:deletionStarted:u1');
+  });
+
+  async function load() {
+    const view = render(<WatchlistProvider><div /></WatchlistProvider>);
+    await act(async () => { snapshotCallback!(snap([swept])); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    return view;
+  }
+
+  it('re-fetches a row without a title and UPDATES it, without bumping updatedAt', async () => {
+    await load();
+    await vi.waitFor(() => expect(batchUpdate).toHaveBeenCalledTimes(1));
+    const [ref, payload] = batchUpdate.mock.calls[0];
+    expect(ref).toEqual({ _path: 'users/u1/watchlist/tv_1399' });
+    expect(payload).toMatchObject({ title: 'Game of Thrones', posterPath: '/got.jpg' });
+    expect(payload).not.toHaveProperty('updatedAt');
+  });
+
+  it('leaves a just-added row alone while its server stamp is still pending', async () => {
+    render(<WatchlistProvider><div /></WatchlistProvider>);
+    const added = { data: () => ({ tmdbId: 1399, mediaType: 'tv', status: 'mina', title: 'Game of Thrones', tmdbFieldsRefreshedAt: null }) };
+    await act(async () => { snapshotCallback!(snap([added])); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    // A swept row in the same library proves the repair was running.
+    await act(async () => { snapshotCallback!(snap([added, { data: () => ({ tmdbId: 66732, mediaType: 'tv', status: 'mina' }) }])); });
+    await vi.waitFor(() => expect(getTVShowLite).toHaveBeenCalled());
+    expect(getTVShowLite.mock.calls.map(c => c[0])).toEqual([66732]);
+  });
+
+  it('does not re-fetch a row again when the same snapshot returns', async () => {
+    await load();
+    await vi.waitFor(() => expect(batchUpdate).toHaveBeenCalledTimes(1));
+    await act(async () => { snapshotCallback!(snap([swept])); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(getTVShowLite).toHaveBeenCalledTimes(1);
+    expect(batchUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a deletion starts', () => { window.localStorage.setItem('binge:deletionStarted:u1', JSON.stringify({ startedAt: 1 })); }],
+    ['re-consent is asked for', () => { authState.pendingReconsent = true; }],
+    ['the account changes', () => { authState.uid = 'u2'; }],
+  ])('writes nothing when %s while TMDB is answering', async (_name, change) => {
+    let answer!: (show: unknown) => void;
+    getTVShowLite.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
+    const view = await load();
+    await vi.waitFor(() => expect(getTVShowLite).toHaveBeenCalledTimes(1));
+    change();
+    await act(async () => { view.rerender(<WatchlistProvider><div /></WatchlistProvider>); });
+    await act(async () => {
+      answer({ id: 1399, name: 'Game of Thrones', original_name: 'Game of Thrones' });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(batchUpdate).not.toHaveBeenCalled();
+    authState.uid = 'u1';
+  });
+
+  it.each([
+    ['pendingReconsent', () => { authState.pendingReconsent = true; }],
+    ['profileLoading', () => { authState.profileLoading = true; }],
+    ['a started deletion', () => { window.localStorage.setItem('binge:deletionStarted:u1', JSON.stringify({ startedAt: 1 })); }],
+  ])('writes nothing during %s', async (_name, block) => {
+    block();
+    await load();
+    expect(getTVShowLite).not.toHaveBeenCalled();
+    expect(batchUpdate).not.toHaveBeenCalled();
   });
 });

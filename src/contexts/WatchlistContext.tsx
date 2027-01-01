@@ -5,6 +5,7 @@ import { fsdb, lazySubscribe } from '@/lib/firebase/db';
 import { toDate } from '@/lib/firebase/utils';
 import { resolveAddedAt, addedAtIsRepairable } from '@/lib/watchlist/addedAt';
 import { needsTmdbFieldsRefresh, needsProvidersRefresh, planTmdbFieldsRefresh, type TmdbDenormFields } from '@/lib/watchlist/tmdbFieldsRefresh';
+import { selectTitleRepairs, runTitleRepair } from '@/lib/watchlist/titleRepair';
 import { buildWatchlistAddPayload, type WatchlistAddPayload } from '@/lib/watchlist/buildAddPayload';
 import { preferOriginalTitle } from '@/lib/utils/preferOriginalTitle';
 import { captureError } from '@/lib/sentry';
@@ -180,7 +181,8 @@ function docToItem(data: Record<string, unknown>): WatchlistItem {
     status,
     rating: (data.rating as number) ?? null,
     notes: (data.notes as string) ?? null,
-    title: data.title as string,
+    // A swept doc has no title at all; list filters and sorts call string methods on it.
+    title: (data.title as string | undefined) ?? '',
     posterPath: (data.posterPath as string) ?? null,
     releaseYear: (data.releaseYear as number) ?? null,
     totalSeasons: (data.totalSeasons as number) ?? null,
@@ -213,7 +215,11 @@ function docToItem(data: Record<string, unknown>): WatchlistItem {
     // BIN-349: lazy — old docs have none; consumers fall back to updatedAt.
     ratedAt: data.ratedAt ? toDate(data.ratedAt) : null,
     // BIN-402: doc-level TMDB-fields freshness stamp (lazy — old docs have none).
-    tmdbFieldsRefreshedAt: data.tmdbFieldsRefreshedAt ? toDate(data.tmdbFieldsRefreshedAt) : null,
+    // A stored null is a serverTimestamp() still on its way to the server, so the block is
+    // as fresh as it gets. Read as unstamped, every new add would be re-fetched at once.
+    // The sweep deletes the field, which arrives here as undefined.
+    tmdbFieldsRefreshedAt: data.tmdbFieldsRefreshedAt === null ? new Date()
+      : data.tmdbFieldsRefreshedAt ? toDate(data.tmdbFieldsRefreshedAt) : null,
   };
 }
 
@@ -889,6 +895,55 @@ export function WatchlistProvider({ children }: { children: ReactNode }) {
       }
     })();
     return () => { cancelled = true; };
+  }, [uid, items, pendingReconsent, profileLoading]);
+
+  // Re-fetch titles and posters the ToS sweep removed (or is about to). NOT cancelled by
+  // the effect cleanup, unlike its siblings above: its own writes change `items`, which
+  // would stop the run after the first title. `isAllowed` re-asks before every write.
+  const titleRepairRef = useRef<{ uid: string | null; attempted: Set<string> }>({ uid: null, attempted: new Set() });
+  // Who may be written for right now; null while the session must not write at all.
+  const repairUidRef = useRef<string | null>(null);
+  useEffect(() => {
+    repairUidRef.current = profileLoading || pendingReconsent ? null : uid;
+    if (!uid || itemsUidRef.current !== uid) return;
+    // Same reasons as the notes migration: no system writes during a deletion or before
+    // the profile is known to exist.
+    if (profileLoading || isDeletionStarted(uid) || pendingReconsent) return;
+    if (titleRepairRef.current.uid !== uid) titleRepairRef.current = { uid, attempted: new Set() };
+    const run = titleRepairRef.current;
+    const due = selectTitleRepairs(items, Date.now(), run.attempted);
+    if (due.length === 0) return;
+    // Marked here as well as in the run: a snapshot arriving while the imports below load
+    // would otherwise start a second run over the same rows.
+    due.forEach(i => run.attempted.add(mediaTypeDocId(i.mediaType, i.tmdbId)));
+    const report = (err: unknown) => {
+      // `not-found` is a title removed meanwhile. A refusal is reported: the rules judge
+      // the whole stored doc, so a legacy row can be refused every session and stay blank.
+      if ((err as { code?: string }).code === 'not-found') return;
+      captureError(err, { scope: 'watchlist', kind: isPermissionDenied(err) ? 'titleRepair-refused' : 'titleRepair' });
+    };
+    void (async () => {
+      const [{ db, doc, writeBatch, serverTimestamp }, { getMovieLite, getTVShowLite }] = await Promise.all([
+        fsdb(),
+        import('@/lib/tmdb/client'),
+      ]);
+      await runTitleRepair(due, run.attempted, {
+        fetchDetail: async (mediaType, tmdbId) => mediaType === 'movie'
+          ? { mediaType, detail: await getMovieLite(tmdbId) }
+          : { mediaType, detail: await getTVShowLite(tmdbId) },
+        write: writes => {
+          const batch = writeBatch(db);
+          for (const w of writes) batch.update(doc(db, 'users', uid, 'watchlist', w.docId), w.payload);
+          return batch.commit();
+        },
+        isAllowed: () => repairUidRef.current === uid && !isDeletionStarted(uid),
+        stamp: serverTimestamp,
+        onWriteError: report,
+        onGiveUp: count => captureError(new Error(`title repair: ${count} TMDB fetches failed`), { scope: 'watchlist', kind: 'titleRepair-fetch' }),
+        now: Date.now,
+        wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
+      });
+    })().catch(report);
   }, [uid, items, pendingReconsent, profileLoading]);
 
   // Lazy-on-write (A4.3): re-assertera de denormaliserade synlighetsfälten
