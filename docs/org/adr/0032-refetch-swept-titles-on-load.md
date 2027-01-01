@@ -1,4 +1,4 @@
-# ADR 0031 — swept TMDB fields are re-fetched when the library loads
+# ADR 0032 — swept TMDB fields are re-fetched when the library loads
 
 **Date:** 2027-01-01
 **Status:** Accepted (Malin, decision card, 2027-01-01)

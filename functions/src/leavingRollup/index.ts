@@ -13,7 +13,7 @@
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
 import { fetchExpiringChanges } from './motnChanges';
-import { buildLeavingRollupFromChanges } from './logic';
+import { buildLeavingRollupFromChanges, coveredUntil } from './logic';
 import { stockholmDayId, motnBillingCycleId } from '../util/dayId';
 import { applyThrottleObservation, notifyOnceForCycle, reserveMotnSlot, sendAdminSystemNotification } from '../util/notifyOnce';
 import { LEAVING_HARD_CYCLE_CAP } from './config';
@@ -38,8 +38,7 @@ const WINDOW_DAYS = 31; // MOTN caps the changes window at 31 days ahead
 // later day never fetched at all) — worse than the "stale sometimes" status
 // quo this was meant to fix. Built the simpler alternative instead: run LESS
 // OFTEN (CADENCE_HOURS=144 instead of daily, see ./config.ts) so each run's
-// existing single-day full-or-nothing pass (unchanged `complete` semantics,
-// see below) gets more of the cycle budget per attempt without ever needing
+// existing single-day pass (`complete`, see below) gets more of the cycle budget per attempt without ever needing
 // to remember state across runs. Arithmetic (pinned as a live import in
 // motnChanges.test.ts, not just this comment — test review, 2026-07-18):
 // MAX_PAGES(24) × ceil(31 days × 24h / CADENCE_HOURS) = 24 × 6 = 144 ≤
@@ -65,12 +64,13 @@ export const INCOMPLETE_ALERT_RUNS = 2;
 export async function notifyAdminLeavingIncomplete(): Promise<boolean> {
   return sendAdminSystemNotification(
     '"Vad försvinner": listan har inte uppdaterats',
-    `leavingRollup har inte hämtat hela listan ${INCOMPLETE_ALERT_RUNS} körningar i rad. Sidorna visar den senaste kompletta listan.`,
+    `leavingRollup har inte hämtat hela listan ${INCOMPLETE_ALERT_RUNS} körningar i rad. Sidorna visar bara de närmaste datumen, eller en äldre lista.`,
   );
 }
 
 /**
- * 'incomplete' = the run did not publish a fresh list, so the dispatcher must not
+ * 'incomplete' = the run did not fetch the whole list (it may still have published
+ * the nearest dates), so the dispatcher must not
  * count it as a success (see scheduler/runTasks.ts). A skipped duplicate retry
  * returns normally: the run it duplicates already reported its own outcome.
  */
@@ -147,31 +147,35 @@ async function runLeavingRollupOnce(): Promise<'incomplete' | void> {
     logger.error('leavingRollup: MOTN changes returned no data (no API key); leaving previous rollup intact');
     return 'incomplete';
   }
-  // Code review: `complete` (motnChanges.ts) is the single source of truth
-  // for "was this a full, trustworthy pagination pass" — true only when
-  // pagination reached its genuine natural end. Any other exit (429, our
-  // own budget denial, a plain network/5xx error mid-pagination, a
-  // malformed hasMore/nextCursor response) leaves it false, so a truncated
-  // pull can never silently overwrite the public rollup with an
-  // under-reported list — whether it ended up empty or partial-but-nonzero.
+  // `complete` (motnChanges.ts) says whether pagination reached its natural end.
+  // A truncated pull is published only when MAX_PAGES stopped it AND the changes
+  // arrived nearest-first: the list is then whole up to `coveredUntil`. Any other
+  // truncation (429, budget denial, a failed page) leaves the previous list.
+  let until: string | null = null;
   if (!result.complete) {
-    logger.warn('leavingRollup: run did not complete a full pagination pass — leaving previous rollup intact', {
+    logger.warn('leavingRollup: run did not complete a full pagination pass', {
       motnCycle, rateLimited: result.rateLimited, pagesFetched: result.pagesFetched, changesFetched: result.changes.length,
       // true = the vendor still had pages when MAX_PAGES ran out, so the cap is too small for the list.
       hitPageCap: result.hitPageCap,
     });
-    return 'incomplete';
+    if (result.hitPageCap) until = coveredUntil(result.changes);
+    if (!until) return 'incomplete';
   }
 
   const rollup = buildLeavingRollupFromChanges(result.changes, result.shows);
   const providerCount = Object.keys(rollup.byProvider).length;
   const titleCount = Object.values(rollup.byProvider).reduce((n, list) => n + list.length, 0);
+  // A truncated pull with nothing to show is no better than the list already there.
+  if (until && titleCount === 0) return 'incomplete';
 
+  // `set` without merge: a complete run drops an earlier `coveredUntil`.
   await db.collection('streamingLeaving').doc('current').set({
     byProvider: rollup.byProvider,
     today,
+    ...(until ? { coveredUntil: until } : {}),
     generatedAt: FieldValue.serverTimestamp(),
   });
 
-  logger.info('leavingRollup done', { changes: result.changes.length, providers: providerCount, titles: titleCount });
+  logger.info('leavingRollup done', { changes: result.changes.length, providers: providerCount, titles: titleCount, coveredUntil: until });
+  if (until) return 'incomplete';
 }

@@ -86,3 +86,54 @@ describe('notifyAdminLeavingIncomplete', () => {
     expect(body).toBeTruthy();
   });
 });
+
+describe('a run that hit the page cap', () => {
+  const show = { tmdbId: 'tv/1', title: 'x' };
+  const change = (timestamp: number) => ({ showId: 's', streamingOptionType: 'subscription', serviceId: 'netflix', timestamp });
+  const capped = (changes: ReturnType<typeof change>[]) => ({
+    changes, shows: { s: show }, rateLimited: false, pagesFetched: 24, complete: false, hitPageCap: true,
+  });
+  const published = () => h.set.mock.calls.map((c) => c[0]).filter((d) => 'byProvider' in d);
+
+  it('publishes the nearest dates with how far they reach, and stays incomplete', async () => {
+    h.fetch.mockResolvedValue(capped([change(1_800_000_000), change(1_800_086_400)]));
+    expect(await runLeavingRollup()).toBe('incomplete');
+    expect(published()).toHaveLength(1);
+    expect(published()[0].coveredUntil).toBe('2027-01-16');
+  });
+
+  it('publishes when titles share an expiry time or one has no date', async () => {
+    const t = 1_800_000_000;
+    h.fetch.mockResolvedValue(capped([change(t), change(t), { ...change(t), timestamp: null as unknown as number }, change(t + 86_400)]));
+    await runLeavingRollup();
+    expect(published()[0].coveredUntil).toBe('2027-01-16');
+  });
+
+  it('publishes nothing when the changes are not nearest-first', async () => {
+    h.fetch.mockResolvedValue(capped([change(1_800_086_400), change(1_800_000_000)]));
+    expect(await runLeavingRollup()).toBe('incomplete');
+    expect(published()).toHaveLength(0);
+  });
+
+  it('publishes nothing when there is nothing to show', async () => {
+    // Dated, so it passes the order check, but on a service the app does not list.
+    h.fetch.mockResolvedValue(capped([{ ...change(1_800_000_000), serviceId: 'unknown' }]));
+    await runLeavingRollup();
+    expect(published()).toHaveLength(0);
+  });
+
+  it('publishes nothing when something else than the cap cut the run short', async () => {
+    h.fetch.mockResolvedValue({ ...capped([change(1_800_000_000)]), hitPageCap: false });
+    await runLeavingRollup();
+    expect(published()).toHaveLength(0);
+  });
+
+  it('a complete run carries no coveredUntil', async () => {
+    h.fetch.mockResolvedValue({ ...capped([change(1_800_000_000)]), complete: true, hitPageCap: false });
+    expect(await runLeavingRollup()).toBeUndefined();
+    expect(published()[0]).not.toHaveProperty('coveredUntil');
+    // No { merge: true }: the field from an earlier cut-short run must go.
+    const call = h.set.mock.calls.find((c) => 'byProvider' in c[0]);
+    expect(call).toHaveLength(1);
+  });
+});

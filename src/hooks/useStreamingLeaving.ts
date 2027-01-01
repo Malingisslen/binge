@@ -23,6 +23,8 @@ export function useStreamingLeaving(providerId: number | undefined): {
   error: boolean;
   /** The Stockholm day the rollup was built (yyyy-mm-dd); its window runs from there. */
   today: string | null;
+  /** Set when the rollup was cut short: titles after this day are missing. */
+  coveredUntil: string | null;
 } {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['streaming-leaving'],
@@ -34,11 +36,12 @@ export function useStreamingLeaving(providerId: number | undefined): {
       return {
         byProvider: (d?.byProvider ?? {}) as Record<string, LeavingEntry[]>,
         today: typeof d?.today === 'string' ? d.today : null,
+        coveredUntil: typeof d?.coveredUntil === 'string' ? d.coveredUntil : null,
       };
     },
   });
   const all = providerId != null ? (data?.byProvider[String(providerId)] ?? []) : [];
   // Rollupen kan vara några dagar gammal; en titel vars datum passerat är redan borta.
   const entries = dropPassed(all, todayIso());
-  return { entries, loading: isLoading, error: isError, today: data?.today ?? null };
+  return { entries, loading: isLoading, error: isError, today: data?.today ?? null, coveredUntil: data?.coveredUntil ?? null };
 }

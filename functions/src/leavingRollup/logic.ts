@@ -122,3 +122,17 @@ export function buildLeavingRollupFromChanges(
   }
   return { byProvider };
 }
+
+/**
+ * The last date a truncated pull reaches, or null when the changes did not arrive
+ * nearest-first: then a partial list has holes anywhere and must not be published.
+ */
+export function coveredUntil(changes: readonly ChangeItem[]): string | null {
+  let last: number | null = null;
+  for (const c of changes) {
+    if (c.timestamp == null) continue;
+    if (last != null && c.timestamp < last) return null;
+    last = c.timestamp;
+  }
+  return last == null ? null : isoFromUnix(last);
+}
