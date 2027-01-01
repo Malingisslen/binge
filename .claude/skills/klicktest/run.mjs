@@ -23,7 +23,8 @@ const BASE = `http://localhost:${PORT}`;
 const USER = { name: 'Testa Verify', email: 'verify@example.test', password: 'Verify-Pass-2026!' };
 const ALL_PATHS = ['add', 'seen', 'streaming'];
 // Körs bara när ändringen rör sortering av titlar; ingår inte i standardurvalet.
-const EXTRA_PATHS = ['saknadtitel'];
+// 'tjanster' körs bara när ändringen rör discover-frågorna mot TMDB.
+const EXTRA_PATHS = ['saknadtitel', 'tjanster'];
 // Serie som finns förrenderad i dev (en serie utanför urvalet ger 500 med output: export).
 const STREAMING_TITLE = { path: '/tv/1399/', name: 'Game of Thrones' };
 // Allt Google-/Firebase-värdat utom typsnitt. Emulatorerna går mot 127.0.0.1 och berörs inte.
@@ -180,6 +181,18 @@ const PATHS = {
     env.lastShot = await page.screenshot();
     return 'lade till ett dokument utan titel, sorterade Mitt Binge på titel och sidan visade listan utan fel';
   },
+  // Tjänster vars TMDB-id skiljer sig från appens: Serier-fliken ska ha serier.
+  async tjanster(page, env) {
+    const seen = [];
+    for (const id of [384, 431, 520, 489]) {
+      await page.goto(`${BASE}/provider/${id}/`, { timeout: 180000 });
+      await page.locator('main').getByRole('button', { name: 'Serier', exact: true }).or(page.locator('main').getByRole('tab', { name: 'Serier', exact: true })).first().click();
+      await page.locator('main a[href^="/tv/"]').first().waitFor({ timeout: 60000 });
+      seen.push(`${id}: ${await page.locator('main a[href^="/tv/"]').count()}`);
+    }
+    env.lastShot = await page.screenshot();
+    return `serier på tjänstesidorna HBO Max, SkyShowtime, SVT Play och TV4 Play (${seen.join(', ')})`;
+  },
   async streaming(page) {
     await page.goto(`${BASE}${STREAMING_TITLE.path}`, { timeout: 180000 });
     const body = page.locator('body');
@@ -252,7 +265,7 @@ async function main() {
     const done = [];
     const shots = [];
     try {
-      const needsLogin = paths.some((p) => p !== 'streaming');
+      const needsLogin = paths.some((p) => p !== 'streaming' && p !== 'tjanster');
       if (needsLogin) {
         await signUp(page);
         if (blocked.length) abort(`appen försökte nå ${blocked[0]} (produktion). Avbryter.`);
