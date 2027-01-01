@@ -1,6 +1,7 @@
 'use client';
 
 import { X, Undo2 } from 'lucide-react';
+import { useReportedSave } from '@/hooks/useReportedSave';
 import { useNotInterested } from '@/hooks/useNotInterested';
 import { useToast } from '@/contexts/ToastContext';
 import type { MediaType } from '@/types';
@@ -15,6 +16,7 @@ interface NotInterestedButtonProps {
 
 export default function NotInterestedButton({ tmdbId, mediaType, title, variant = 'full' }: NotInterestedButtonProps) {
   const { has, add, remove } = useNotInterested();
+  const save = useReportedSave();
   const { show: toast } = useToast();
   const marked = has(mediaType, tmdbId);
 
@@ -22,10 +24,10 @@ export default function NotInterestedButton({ tmdbId, mediaType, title, variant 
     e.preventDefault();
     e.stopPropagation();
     if (marked) {
-      remove(mediaType, tmdbId);
+      void save(remove(mediaType, tmdbId));
       toast(`${title} — visas i rekommendationer igen`);
     } else {
-      add(mediaType, tmdbId);
+      void save(add(mediaType, tmdbId));
       toast(`${title} — visas inte igen`);
     }
   }

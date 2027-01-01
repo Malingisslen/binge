@@ -41,6 +41,7 @@ import { tagsInLibrary } from '@/lib/libraryView';
 import RecCard from '@/components/recommendations/RecCard';
 import ReviewList from '@/components/title/ReviewList';
 import { toneForGenreIds } from '@/lib/duotone';
+import { useReportedSave } from '@/hooks/useReportedSave';
 import { useWatchlist } from '@/hooks/useWatchlist';
 import { useAuth } from '@/hooks/useAuth';
 import { useTitleRatings } from '@/hooks/useTitleRatings';
@@ -90,6 +91,7 @@ export default function TVShowPageClient({ id, initialData }: { id: string; init
   const { getItem, updateRating, updateNotes, updateTmdbStatus, setRuntime, refreshTmdbFields, updateTags, items, loading: watchlistLoading } = useWatchlist();
   const { user } = useAuth();
   const ratings = useTitleRatings(show?.external_ids?.imdb_id);
+  const save = useReportedSave();
   const episodeProgress = useEpisodeProgressWithSync(showId);
   const { isWatched, getSeasonProgress } = episodeProgress;
   const markEpisodeWatched = useReportedEpisodeWrite(episodeProgress.markEpisodeWatched);
@@ -392,7 +394,7 @@ export default function TVShowPageClient({ id, initialData }: { id: string; init
                 )}
                 <RatingInput
                   value={watchlistItem?.rating ?? 0}
-                  onSelect={r => watchlistItem && updateRating('tv', show.id, r)}
+                  onSelect={r => watchlistItem && save(updateRating('tv', show.id, r))}
                   disabled={!watchlistItem}
                   size={28}
                   showValue
@@ -582,10 +584,10 @@ export default function TVShowPageClient({ id, initialData }: { id: string; init
             <div className="head">
               <h2>Din anteckning</h2>
             </div>
-            <NotesBlock notes={watchlistItem.notes} onChange={notes => updateNotes('tv', show.id, notes)} />
+            <NotesBlock notes={watchlistItem.notes} onChange={notes => save(updateNotes('tv', show.id, notes))} />
             <TagEditor
               tags={watchlistItem.tags ?? []}
-              onChange={t => updateTags('tv', show.id, t)}
+              onChange={t => save(updateTags('tv', show.id, t))}
               suggestions={tagsInLibrary(items)}
             />
           </section>

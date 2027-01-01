@@ -36,7 +36,9 @@ vi.mock('./useEpisodeProgress', () => ({
     getTotalProgress: () => 0,
   }),
 }));
-vi.mock('./useWatchlist', () => ({ useWatchlist: () => ({ updateProgress }) }));
+const libraryRow = vi.hoisted(() => ({ value: null as { lastWatchedSeason: number; lastWatchedEpisode: number } | null }));
+vi.mock('./useWatchlist', () => ({ useWatchlist: () => ({ updateProgress, getItem: () => libraryRow.value }) }));
+vi.mock('@/lib/sentry', () => ({ captureError: vi.fn() }));
 
 import { useEpisodeProgressWithSync } from './useEpisodeProgressWithSync';
 
@@ -201,5 +203,46 @@ describe('the add-intent flag reaches exactly the two watch gestures (BIN-954)',
     expect(updateProgress.mock.calls).toHaveLength(2);
     expect(updateProgress).toHaveBeenNthCalledWith(1, 'tv', DOCTOR_WHO, 4, 3, { addIfMissing: true });
     expect(updateProgress).toHaveBeenNthCalledWith(2, 'tv', DOCTOR_WHO, 2, 13, { addIfMissing: true });
+  });
+});
+
+describe('a refused tick does not move the watchlist marker', () => {
+  beforeEach(() => { updateProgress.mockClear(); base.progress = null; libraryRow.value = { lastWatchedSeason: 21, lastWatchedEpisode: 8 }; });
+
+  it('puts the marker back when the episode tick is refused, and still rejects', async () => {
+    const refused = new Error('permission-denied');
+    base.markEpisodeWatched.mockRejectedValueOnce(refused);
+    const { result } = renderHook(() => useEpisodeProgressWithSync(DOCTOR_WHO));
+
+    await expect(result.current.markEpisodeWatched(21, 9, true)).rejects.toBe(refused);
+    expect(updateProgress.mock.calls).toEqual([
+      ['tv', DOCTOR_WHO, 21, 9, { addIfMissing: true }],
+      ['tv', DOCTOR_WHO, 21, 8],
+    ]);
+  });
+
+  it('leaves the marker alone when the library row is not in hand', async () => {
+    libraryRow.value = null;
+    base.markEpisodeWatched.mockRejectedValueOnce(new Error('permission-denied'));
+    const { result } = renderHook(() => useEpisodeProgressWithSync(DOCTOR_WHO));
+
+    await expect(result.current.markEpisodeWatched(21, 9, true)).rejects.toThrow('permission-denied');
+    expect(updateProgress.mock.calls).toEqual([['tv', DOCTOR_WHO, 21, 9, { addIfMissing: true }]]);
+  });
+
+  it('does the same for a whole season', async () => {
+    base.markSeasonWatched.mockRejectedValueOnce(new Error('permission-denied'));
+    const { result } = renderHook(() => useEpisodeProgressWithSync(DOCTOR_WHO));
+
+    await expect(result.current.markSeasonWatched(21, 16)).rejects.toThrow('permission-denied');
+    expect(updateProgress).toHaveBeenLastCalledWith('tv', DOCTOR_WHO, 21, 8);
+  });
+
+  it('writes the marker without waiting for a tick that is still offline', () => {
+    base.markEpisodeWatched.mockReturnValueOnce(new Promise<void>(() => {}));
+    const { result } = renderHook(() => useEpisodeProgressWithSync(DOCTOR_WHO));
+
+    void result.current.markEpisodeWatched(21, 9, true);
+    expect(updateProgress.mock.calls).toEqual([['tv', DOCTOR_WHO, 21, 9, { addIfMissing: true }]]);
   });
 });

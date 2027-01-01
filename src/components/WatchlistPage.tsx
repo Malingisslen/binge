@@ -16,6 +16,7 @@ import { LoadingView } from '@/components/ui/LoadingView';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToWatchCount } from '@/hooks/useToWatchCount';
+import { useReportedSave } from '@/hooks/useReportedSave';
 import { useWatchlist } from '@/hooks/useWatchlist';
 import { useAuth } from '@/hooks/useAuth';
 import { useCalendarEntries } from '@/hooks/useCalendar';
@@ -116,6 +117,7 @@ function WatchlistPageInner({ status, title }: WatchlistPageProps) {
     items, loading: watchlistLoading, listenerFailed, retryListener,
     removeItem, updateStatus, updateRating,
   } = useWatchlist();
+  const save = useReportedSave();
   const { user } = useAuth();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -427,6 +429,13 @@ function WatchlistPageInner({ status, title }: WatchlistPageProps) {
     );
   }
 
+  // Rows that could not be moved stay selected, so the next press retries them.
+  const moveSelected = async (next: 'vill_se' | 'avbruten') => {
+    const rows = displayItems.filter(i => selected.has(keyOf(i)));
+    const moved = await Promise.all(rows.map(i => save(updateStatus(i.mediaType, i.tmdbId, next))));
+    setSelected(new Set(rows.filter((_, n) => !moved[n]).map(keyOf)));
+  };
+
   return (
     <>
       <header>
@@ -636,8 +645,7 @@ function WatchlistPageInner({ status, title }: WatchlistPageProps) {
           {status === 'sedd' && (
             <Button
               onClick={async () => {
-                await Promise.all(displayItems.filter(i => selected.has(keyOf(i))).map(i => updateStatus(i.mediaType, i.tmdbId, 'vill_se')));
-                setSelected(new Set());
+                await moveSelected('vill_se');
               }}
               variant="acc" size="sm"
             >
@@ -651,8 +659,7 @@ function WatchlistPageInner({ status, title }: WatchlistPageProps) {
           {status === 'mina' && (
             <Button
               onClick={async () => {
-                await Promise.all(displayItems.filter(i => selected.has(keyOf(i))).map(i => updateStatus(i.mediaType, i.tmdbId, 'avbruten')));
-                setSelected(new Set());
+                await moveSelected('avbruten');
               }}
               variant="ghost" size="sm"
               title="Markera valda serier som avbrutna"
@@ -821,7 +828,7 @@ function WatchlistPageInner({ status, title }: WatchlistPageProps) {
                     <td className="px-2 py-1.5 border-b border-border-table" onClick={e => e.stopPropagation()}>
                       <RatingInput
                         value={item.rating ?? 0}
-                        onSelect={r => updateRating(item.mediaType, item.tmdbId, r)}
+                        onSelect={r => save(updateRating(item.mediaType, item.tmdbId, r))}
                         size={20}
                         showValue
                         labelFor={n => `Betyg ${String(n).replace('.', ',')} av 5`}
