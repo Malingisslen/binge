@@ -362,6 +362,19 @@ export function canonicalProviderId(id: number): number {
   return PROVIDER_MAP.get(id)?.id ?? id;
 }
 
+// TMDB's with_watch_providers matches the ids TMDB uses, which for some services is
+// an alias here and not our canonical id (HBO Max 384 → 1899). A discover query
+// therefore names them all. Only an OR list ("|") or a single id is widened: in an
+// AND list (",") the extra ids would demand the title on every one of them.
+export function providerQueryIds(value: string): string {
+  if (value.includes(',')) return value;
+  const ids = value.split('|').flatMap((part) => {
+    const provider = PROVIDER_MAP.get(Number(part));
+    return provider ? [provider.id, ...(provider.aliases ?? [])].map(String) : [part];
+  });
+  return [...new Set(ids)].join('|');
+}
+
 // Canonicalise + de-duplicate a list of provider ids (BIN-409). A user's
 // myProviders can hold a legacy alias id AND its canonical id at once (e.g. 531
 // Paramount+ + 431 SkyShowtime after the merge, or 1759 C More + 489 TV4) — every

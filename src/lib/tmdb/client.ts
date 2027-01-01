@@ -12,6 +12,7 @@ import type {
   TMDBPersonExternalIds,
 } from '@/types';
 import { createSemaphore } from './semaphore';
+import { providerQueryIds } from './providers';
 
 const BASE_URL = 'https://api.themoviedb.org/3';
 const IMAGE_BASE = 'https://image.tmdb.org/t/p';
@@ -354,8 +355,18 @@ export function getTVGenres(opts?: TmdbFetchOpts): Promise<{ genres: { id: numbe
 }
 
 // Discover
+function discoverQuery(params: Record<string, string>): Record<string, string> {
+  const providers = params.with_watch_providers;
+  return {
+    region: 'SE',
+    watch_region: 'SE',
+    ...params,
+    ...(providers ? { with_watch_providers: providerQueryIds(providers) } : {}),
+  };
+}
+
 export function discoverMovies(params: Record<string, string> = {}, opts?: TmdbFetchOpts): Promise<TMDBListResponse<TMDBSearchResult>> {
-  return tmdbFetch('/discover/movie', { region: 'SE', watch_region: 'SE', ...params }, opts);
+  return tmdbFetch('/discover/movie', discoverQuery(params), opts);
 }
 
 export function discoverTV(params: Record<string, string> = {}, opts?: TmdbFetchOpts): Promise<TMDBListResponse<TMDBSearchResult>> {
@@ -363,7 +374,7 @@ export function discoverTV(params: Record<string, string> = {}, opts?: TmdbFetch
   // watch_region=SE filtrerar providers till vad som är tillgängligt i SE.
   // Båda behövs — annars får vi t.ex. globala premiärer som inte är svenska
   // OCH vi får providers från andra länder som är irrelevanta här.
-  return tmdbFetch('/discover/tv', { region: 'SE', watch_region: 'SE', ...params }, opts);
+  return tmdbFetch('/discover/tv', discoverQuery(params), opts);
 }
 
 // Watch providers (lightweight — no credits, recs, etc.)
