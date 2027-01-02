@@ -30191,3 +30191,9 @@ Diff: round-1 blockers closed — `src/hooks/useSessionInvites.test.tsx` (5 test
 Mutations (real files, backed up in scratchpad, restored byte-identical): hook always-drop on join -> 1 red (gone case); never-drop -> 1 red; decline `!uid` guard deleted -> signed-out red; join `!uid` guard deleted -> signed-out red; filter `!==` -> `===` -> 3 red; decline without dropFromCache -> 1 red; queryKey renamed -> 3 red. AuthContext mapping `!== false` -> `=== true` -> sessionInviteNotify row red; mapping line deleted -> same row red.
 Note (non-blocking): the `MIN_TESTS` comment says "just under" the measured count, so the floor is not the exact measured size the older entries use; the emulator (Java) was not run here, so 1030 vs the real `numTotalTests` is unverified.
 Verdict: pass (0 blocking).
+
+## 2027-01-02 — BIN-1516 TV-inloggning nekas; vitest-cachen gjorde plugin-mutanter till tomma körningar
+Diff: `isTvAuth` in `functions/src/tvPair/logic.ts`, guards in `askbinge/parse.ts` and `submitReport/index.ts`, `tvPairApprove` switched to the helper, new `functions/src/tvPair/tvDenied.test.ts`.
+Method: source mutated in memory by a Vite transform plugin in a scratchpad config. First loop ran green for every mutant with no `APPLIED` line: vitest 5.0.5 served `node_modules/.vitest-cache` and never called the plugin. A debug run then cached the `fnTrue` mutant, so the unmutated control failed 3 tests. Fixed with `fsModuleCache: false` and `npx vitest --clearCache`.
+Output (25 tests in tvPair): none 25 pass; delParse, delReport, lateParse, lateReport 1 red each; fnFalse 2 red; fnTrue 3 red; reporterUid 1 red; delApprove 25 pass (no test imports `tvPair/index.ts`; gap predates the diff). After clearing, the real config gave 70/70 over tvPair, askbinge and submitReport.
+Verdict: pass (0 blocking).
