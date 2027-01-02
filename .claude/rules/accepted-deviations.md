@@ -96,3 +96,4 @@ headings differ.
 ## Hushållets titlar och ett hushåll per person kontrolleras av klienten — 2026-11-03
 ## BIN-1490: en inloggad deltagare kan få tillbaka sitt veto, och reglerna kopplar det inte till ett ångrat veto — 2026-11-04
 ## BIN-1193 efterföljare: retentionCleanup hålls av dailyDispatch-timeouten, inte av en egen funktions — 2026-12-19
+## BIN-1516: två fler anropbara funktioner nekar TV-inloggningar — 2027-01-02

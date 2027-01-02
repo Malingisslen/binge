@@ -24,7 +24,7 @@ import { stockholmDayId } from '../util/dayId';
 import {
   PAIRING_TTL_MS, PAIRING_ROW_TTL_MS, MAX_TV_DEVICES, RATE_LIMITS,
   generateUserCode, generateDeviceSecret, generateDeviceId, normalizeUserCode, sha256Hex,
-  secretMatches, sanitizeDeviceName, isExpired, nextRateState, ipRateKey, pollTooSoon, tvPrincipalUid,
+  secretMatches, sanitizeDeviceName, isExpired, nextRateState, ipRateKey, pollTooSoon, tvPrincipalUid, isTvAuth,
   type RateState,
 } from './logic';
 
@@ -92,7 +92,7 @@ export const tvPairStart = onCall(
 export const tvPairApprove = onCall({ region: REGION, maxInstances: 5 }, async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Du måste vara inloggad för att koppla en TV.');
-  if (request.auth?.token?.tv === true) {
+  if (isTvAuth(request.auth)) {
     throw new HttpsError('permission-denied', 'En TV kan inte koppla en annan TV.');
   }
 

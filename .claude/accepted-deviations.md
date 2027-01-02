@@ -2903,3 +2903,11 @@ gränsen, och `RETENTION_TIMEOUT_SECONDS` i `runHealth.ts` styr bara hur länge 
 körning räknas som pågående. Uppgiften ligger tidigt just för att larmet inte kan rapportera
 en körning som aldrig startade. Kommando: `grep -n "retentionCleanup" functions/src/scheduler/index.ts`.
 **Re-open when:** uppgiften flyttas bakom andra uppgifter, eller dailyDispatch får en uppgift som kan hänga längre än en halvtimme.
+
+## BIN-1516: två fler anropbara funktioner nekar TV-inloggningar — 2027-01-02
+
+Efterföljare till "BIN-1471: TV-backendens kvarvarande punkter", punkt 1. `askBingeParse` och
+`submitReport` nekar en TV-inloggning (`isTvAuth`), liksom `tvPairApprove`. Punkten står kvar för
+övriga anropbara funktioner. Härled vilka: `git grep -n "onCall(" -- functions/src` jämfört med
+`git grep -n "isTvAuth(" -- functions/src`.
+`tvOverview`, `tvPairStart` och `tvPairPoll` är TV:ns egna vägar och ingår inte i punkten.

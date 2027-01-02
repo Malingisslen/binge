@@ -82,6 +82,11 @@ export function ipRateKey(prefix: string, ip: string, dayId: string): string {
   return `${prefix}_${sha256Hex(`${dayId}|${ip}`).slice(0, 32)}`;
 }
 
+/** TV:ns egen inloggning bär claimen `tv: true`, satt bara av tvPairPoll. */
+export function isTvAuth(auth: { token?: Record<string, unknown> } | null | undefined): boolean {
+  return auth?.token?.tv === true;
+}
+
 export function tvPrincipalUid(deviceId: string): string {
   return `tv_${deviceId}`;
 }
